@@ -315,6 +315,10 @@ body.touch .sets .auto{ width: 22px; height: 19px; padding: 0; }
 	font-size: 12px;
 }
 #room input{ width: 150px; }
+#people{ max-width: 225px; margin-top: 4px; }
+/* who comes with a link sees that game first, the others after "Play something else" */
+#menu.invited .other, #menu:not(.invited) .invited{ display: none; }
+#join{ font-weight: bold; }
 #room_close{ float: right; min-height: 0; margin-left: 8px; padding: 0 8px; }
 body.touch #room_close{ min-height: 36px; padding: 0 14px; }
 /* no pausing and no experiments in a game with others */
