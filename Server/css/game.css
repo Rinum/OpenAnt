@@ -1,0 +1,526 @@
+/* The look of the 2011 desktop version: a grey panel with raised buttons */
+[hidden]{
+	display: none !important;
+}
+html, body{
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+	background: #1b120b;
+	font-family: Arial, Helvetica, sans-serif;
+	font-size: 14px;
+	overscroll-behavior: none;
+}
+#game{
+	position: fixed;
+	top: 0; right: 0; bottom: 0; left: 0;
+	display: flex;
+}
+#stage{
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+}
+#viewport{
+	position: absolute;
+	top: 0; right: 0; bottom: 0; left: 0;
+	width: auto;
+	height: auto;
+	margin: 0;
+	overflow: hidden;
+}
+canvas.world{
+	display: block;
+	cursor: crosshair;
+	touch-action: none;
+	outline: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* Panel. On a phone there are buttons at both ends to turn its pages. */
+#panel_box{ display: contents; }
+.turn{
+	display: none;
+	position: relative;
+	flex: none;
+	padding: 0;
+	border: 2px solid;
+	border-color: #f2f2f2 #6c6c6c #6c6c6c #f2f2f2;
+	background: #c0c0c0;
+}
+.turn::before{
+	content: '';
+	position: absolute;
+	top: 50%; left: 50%;
+	border: 0 solid transparent;
+}
+.turn:active{ border-color: #6c6c6c #f2f2f2 #f2f2f2 #6c6c6c; background: #e6d36a; }
+.turn:disabled{ background: #b4b4b4; }
+.turn:disabled::before{ opacity: 0.2; }
+#panel{
+	width: 124px;
+	box-sizing: border-box;
+	padding: 6px;
+	background: #c0c0c0;
+	border-right: 2px solid #777;
+	overflow-y: auto;
+	overflow-x: hidden;
+	scrollbar-width: none;
+	color: #111;
+	text-align: center;
+}
+#panel::-webkit-scrollbar{ display: none; }
+.pictures{
+	display: grid;
+	grid-template-columns: 48px 48px;
+	justify-content: space-evenly;
+	gap: 4px 0;
+}
+.pictures button{
+	width: 48px;
+	height: 48px;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+.pictures button.wide{
+	grid-column: span 2;
+	width: 98px;
+	justify-self: center;
+}
+.pictures img{ display: block; }
+.pictures button:hover img{ filter: brightness(1.12); }
+.pictures button:active img{ filter: brightness(0.85); }
+button:focus-visible, canvas:focus-visible, input:focus-visible, select:focus-visible{
+	outline: 2px solid #ffd400;
+	outline-offset: 1px;
+}
+canvas.world:focus-visible{ outline: none; }
+#small_map{
+	display: block;
+	width: 112px;
+	height: 112px;
+	margin: 6px auto 4px;
+	cursor: pointer;
+	touch-action: none;
+}
+.label{
+	margin: 4px 0 2px;
+	font-weight: bold;
+	font-size: 11px;
+}
+/* three thin tubes, as in SimAnt */
+#health_box{ text-align: center; }
+.bars{
+	display: flex;
+	justify-content: center;
+	width: 84px;
+	margin: 0 auto;
+	padding: 3px 0;
+	box-sizing: border-box;
+	background: #fff;
+	border: 2px solid;
+	border-color: #444 #eee #eee #444;
+}
+.tube{ flex: 1; display: flex; justify-content: center; }
+.tube.moves{ cursor: ns-resize; touch-action: none; }
+.bar{
+	position: relative;
+	width: 10px;
+	height: 84px;
+	border: 1px solid #000;
+	background: #c4c4c4;
+}
+.bar i{
+	position: absolute;
+	left: 0; right: 0; bottom: 0;
+	transition: height 0.3s;
+}
+.mark{
+	position: absolute;
+	left: 0; right: 0;
+	height: 2px;
+	margin-bottom: -1px;
+	background: #000;
+	display: none;
+}
+.moves .mark{ display: block; }
+#health_black .mark, #health_red .mark{ background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.35); }
+.letters{ display: flex; width: 80px; margin: 1px auto 0; font-weight: bold; }
+.letters span{ flex: 1; }
+.letters span:first-child{ color: #f6e92e; text-shadow: 1px 0 #6b5d00, -1px 0 #6b5d00, 0 1px #6b5d00, 0 -1px #6b5d00; }
+.letters span:last-child{ color: #c01010; }
+#health_you i{ background: #f4e72c; }
+#health_black i{ background: #000; }
+#health_red i{ background: #c01010; }
+#behavior{
+	display: block;
+	width: 112px;
+	height: 92px;
+	margin: 0 auto;
+	cursor: pointer;
+	touch-action: none;
+}
+#caste{
+	display: block;
+	width: 112px;
+	height: 92px;
+	margin: 0 auto;
+	cursor: pointer;
+	touch-action: none;
+}
+.auto{
+	margin: 0;
+	padding: 0 4px;
+	border: 1px solid;
+	border-color: #f2f2f2 #6c6c6c #6c6c6c #f2f2f2;
+	background: #c0c0c0;
+	color: #111;
+	font: bold 10px Arial, Helvetica, sans-serif;
+	cursor: pointer;
+}
+/* the settings to go back to, next to the triangles */
+#jobs_box, #caste_box{ position: relative; }
+.sets{ position: absolute; top: 32px; right: -2px; display: grid; gap: 1px; }
+.sets .auto{ width: 18px; height: 16px; padding: 0; touch-action: manipulation; }
+.auto.on{ background: #e6d36a; border-color: #6c6c6c #f2f2f2 #f2f2f2 #6c6c6c; }
+body.touch .auto{ padding: 4px 6px; }
+body.touch .sets .auto{ width: 22px; height: 19px; padding: 0; }
+#extras{ display: grid; gap: 3px; margin-top: 6px; }
+#extras .button{ min-height: 24px; padding: 2px 4px; font-size: 12px; }
+
+#counts{
+	width: 108px;
+	margin: 4px auto 0;
+	border-collapse: collapse;
+	font-size: 11px;
+	line-height: 13px;
+}
+#counts th[scope=row]{ text-align: left; font-weight: normal; }
+#counts td{ text-align: right; width: 28px; font-variant-numeric: tabular-nums; }
+#counts thead th{ text-align: right; padding-right: 2px; }
+#counts #side1, #counts td:last-child{ color: #a00; }
+/* your own colony */
+#counts .mine{ background: #f1c800; }
+
+/* Over the world */
+#top{
+	position: absolute;
+	top: 6px; left: 8px; right: 8px;
+	pointer-events: none;
+	text-align: center;
+	color: #fff;
+	text-shadow: 0 1px 2px #000, 0 0 3px #000;
+}
+#you_text{ color: #ffe95c; font-size: 12px; min-height: 16px; }
+#messages div{
+	display: table;
+	margin: 3px auto;
+	padding: 3px 10px;
+	border-radius: 4px;
+	background: rgba(0, 0, 0, 0.6);
+	font-weight: bold;
+}
+#orders{
+	position: absolute;
+	left: 8px; right: 8px; bottom: 8px;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4px;
+	pointer-events: none;
+}
+#orders button{ pointer-events: auto; }
+#orders .button{ padding: 4px 10px; }
+/* what opens above a button that has more to choose from */
+.more{
+	position: absolute;
+	bottom: 100%;
+	left: 50%;
+	transform: translateX(-50%);
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 4px;
+	width: 300px;
+	max-width: 100%;
+	box-sizing: border-box;
+	margin-bottom: 4px;
+	padding: 4px;
+	background: #c0c0c0;
+	border: 2px solid;
+	border-color: #eee #555 #555 #eee;
+	pointer-events: auto;
+}
+.more[hidden]{ display: none; }
+.opens::after{
+	content: '';
+	display: inline-block;
+	margin: 0 0 2px 6px;
+	border: solid transparent;
+	border-width: 0 4px 5px 4px;
+	border-bottom-color: #111;
+}
+.opens[aria-expanded=true]::after{ border-width: 5px 4px 0 4px; border-top-color: #111; }
+.button{
+	min-height: 30px;
+	padding: 4px 10px;
+	border: 2px solid;
+	border-color: #f2f2f2 #6c6c6c #6c6c6c #f2f2f2;
+	background: #c0c0c0;
+	color: #111;
+	font: bold 13px Arial, Helvetica, sans-serif;
+	cursor: pointer;
+}
+.button:hover{ background: #cecece; }
+.button:active, .button.on{
+	border-color: #6c6c6c #f2f2f2 #f2f2f2 #6c6c6c;
+	background: #e6d36a;
+}
+.button:disabled{
+	color: #808080;
+	background: #b4b4b4;
+	cursor: default;
+}
+#tools{
+	position: absolute;
+	top: 34px; right: 8px; bottom: 60px;
+	display: grid;
+	grid-template-columns: auto auto;
+	align-content: start;
+	gap: 4px;
+	overflow-y: auto;
+	pointer-events: none;
+}
+#tools .button{ pointer-events: auto; padding: 4px 6px; font-size: 12px; }
+#info{
+	position: absolute;
+	max-width: 200px;
+	padding: 5px 8px;
+	background: #c0c0c0;
+	border: 2px solid;
+	border-color: #f2f2f2 #6c6c6c #6c6c6c #f2f2f2;
+	font-size: 12px;
+	line-height: 1.35;
+	pointer-events: none;
+	z-index: 2;
+}
+#room{
+	position: absolute;
+	top: 70px; right: 8px;
+	padding: 6px;
+	background: rgba(192, 192, 192, 0.92);
+	font-size: 12px;
+}
+#room input{ width: 150px; }
+#room_close{ float: right; min-height: 0; margin-left: 8px; padding: 0 8px; }
+body.touch #room_close{ min-height: 36px; padding: 0 14px; }
+/* no pausing and no experiments in a game with others */
+body.online #pause, body.online #speed, body.online #experiment{ display: none; }
+@media (min-width: 641px){
+	body.online #help_button{ grid-column: span 2; justify-self: center; }
+}
+#paused{
+	position: absolute;
+	top: 42%; left: 50%;
+	transform: translateX(-50%);
+	padding: 8px 20px;
+	border: 0;
+	background: none;
+	color: #fff;
+	font: bold 32px Arial, sans-serif;
+	text-shadow: 0 2px 4px #000;
+	cursor: pointer;
+}
+#paused small{ display: block; font-size: 14px; }
+
+/* Windows */
+.window{
+	position: fixed;
+	top: 0; right: 0; bottom: 0; left: 0;
+	display: flex;
+	overflow: auto;
+	padding: 12px;
+	box-sizing: border-box;
+	background: rgba(20, 12, 6, 0.55);
+	z-index: 5;
+}
+#help{ z-index: 7; }
+.window > div{
+	margin: auto;
+	width: 100%;
+	max-width: 340px;
+	box-sizing: border-box;
+	padding: 18px 20px;
+	background: #c0c0c0;
+	border: 3px solid;
+	border-color: #f2f2f2 #6c6c6c #6c6c6c #f2f2f2;
+	color: #111;
+	text-align: center;
+}
+.window h1{ margin: 0 0 2px; font-size: 34px; }
+#logo{ display: block; width: 100%; max-width: 290px; margin: 0 auto 6px; image-rendering: pixelated; }
+.window h2{ margin: 0 0 8px; font-size: 24px; }
+.window p{ margin: 6px 0 10px; }
+.window .button{
+	display: block;
+	width: 100%;
+	min-height: 38px;
+	margin: 6px 0;
+	font-size: 15px;
+}
+.window .row{
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	justify-content: center;
+	margin: 6px 0;
+}
+.window .row .button{ margin: 0; flex: 1; }
+.window select, .window input{
+	min-height: 34px;
+	box-sizing: border-box;
+	padding: 4px 6px;
+	font-size: 14px;
+}
+.window hr{ border: 0; border-top: 1px solid #888; margin: 12px 0; }
+.small{ font-size: 12px; color: #333; }
+#menu_error{ color: #a00000; font-weight: bold; min-height: 0; margin: 4px 0; }
+#help > div{ max-width: 560px; text-align: left; line-height: 1.45; }
+#help h2, #help .button{ text-align: center; }
+#help summary{ cursor: pointer; }
+#graphs > div, #yard > div{ max-width: 560px; }
+#graph{ display: block; width: 100%; background: #fcfcfb; touch-action: none; }
+#score, #over_text{ white-space: pre-line; }
+#graph_text{ min-height: 16px; }
+#tally{ width: 100%; margin: 6px 0; border-collapse: collapse; font-size: 13px; line-height: 19px; }
+#tally th[scope=row]{ text-align: left; font-weight: normal; }
+#tally td, #tally thead th{ width: 80px; text-align: right; font-variant-numeric: tabular-nums; }
+#tally tbody tr{ border-top: 1px solid #adadad; }
+#yard_map{ display: block; width: 100%; cursor: pointer; image-rendering: pixelated; }
+#yard_patch{ min-height: 30px; }
+#yard label{ display: block; margin: 8px 0; text-align: left; }
+#yard label input{ min-height: 0; }
+#help ul{ margin: 6px 0 12px; padding-left: 20px; }
+#loading{
+	position: fixed;
+	top: 45%; left: 0; right: 0;
+	text-align: center;
+	color: #fff;
+	z-index: 9;
+}
+
+/* Fingers instead of a mouse */
+#game{
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+button, input[type=range]{ touch-action: manipulation; }
+.with_touch, body.touch .with_mouse{ display: none; }
+body.touch .with_touch{ display: block; }
+body.touch #orders .button, body.touch #tools .button{ min-height: 40px; }
+/* smaller letters make phones zoom in when typing */
+body.touch input, body.touch select{ font-size: 16px; }
+
+/* Upright phones: the panel is at the bottom, with the pictures to swipe to */
+@media (max-width: 640px){
+	#game{ flex-direction: column-reverse; }
+	#panel_box{
+		display: flex;
+		width: 100%;
+		height: 134px;
+		box-sizing: border-box;
+		background: #c0c0c0;
+		border-top: 2px solid #777;
+	}
+	.turn{ display: block; width: 34px; }
+	.turn::before{ margin: -12px 0 0 -7px; border-width: 12px 0 12px 14px; border-left-color: #111; }
+	#panel_back::before{ border-width: 12px 14px 12px 0; border-right-color: #111; }
+	#panel{
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+		padding: 4px;
+		display: grid;
+		grid-template-rows: 72px 40px;
+		grid-auto-flow: column;
+		justify-content: start;
+		align-items: center;
+		gap: 0 5px;
+		overflow-x: auto;
+		overflow-y: hidden;
+		border-right: 0;
+	}
+	#small_map{ order: 1; grid-row: span 2; margin: 0; width: 96px; height: 96px; }
+	#behavior, #caste{ width: 103px; height: 86px; }
+	.label{ margin: 1px 0; font-size: 10px; white-space: nowrap; }
+	body.touch .auto{ padding: 4px 5px; }
+	#jobs_box, #caste_box{ display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 2px; }
+	#jobs_box .label, #caste_box .label{ grid-column: span 2; }
+	.sets{ position: static; gap: 3px; }
+	.sets .auto, body.touch .sets .auto{ width: 28px; height: 26px; font-size: 12px; }
+	#jobs_box{ order: 2; grid-row: span 2; }
+	#health_box{ order: 4; grid-row: span 2; }
+	#caste_box{ order: 3; grid-row: span 2; }
+	.bar{ height: 78px; }
+	#extras{ order: 7; grid-row: span 2; margin: 0; }
+	#extras .button{ min-height: 32px; }
+	#counts{ order: 5; grid-row: span 2; margin: 0; line-height: 17px; }
+	.pictures{ order: 6; grid-row: span 2; grid-template-columns: repeat(5, 48px); gap: 4px; }
+	.button{ padding: 4px 8px; }
+	#orders{
+		left: 4px; right: 4px; bottom: 4px;
+		flex-wrap: nowrap;
+	}
+	#orders .button{ padding: 2px 9px; font-size: 13px; white-space: nowrap; }
+	#tools{ top: 62px; bottom: 60px; }
+	#room{ top: 110px; }
+}
+
+/* small phones */
+@media (max-width: 370px){
+	#orders{ gap: 3px; }
+	#orders .button{ padding: 2px 5px; }
+	.opens::after{ margin-left: 3px; }
+}
+
+/* Low windows: two columns, so that everything fits the height */
+@media (min-width: 641px) and (max-height: 900px){
+	#panel{
+		width: 242px;
+		display: grid;
+		grid-template-columns: 112px 108px;
+		grid-template-rows: repeat(5, auto) 1fr;
+		align-content: start;
+		gap: 4px 8px;
+	}
+	#small_map{ grid-column: 1; grid-row: 1; margin: 0; }
+	#jobs_box{ grid-column: 1; grid-row: 2; }
+	#health_box{ grid-column: 1; grid-row: 4; }
+	#caste_box{ grid-column: 1; grid-row: 3; }
+	.pictures{ grid-column: 2; grid-row: 1 / span 3; align-content: start; }
+	#counts{ grid-column: 2; grid-row: 4; width: 106px; margin: 0; align-self: start; }
+	#extras{ grid-column: 1 / span 2; grid-row: 5; grid-template-columns: 1fr 1fr 1fr; }
+}
+
+/* Phones on their side */
+@media (min-width: 641px) and (max-height: 500px){
+	#panel_box{
+		display: flex;
+		flex-direction: column;
+		background: #c0c0c0;
+		border-right: 2px solid #777;
+	}
+	.turn{ display: block; height: 30px; }
+	.turn::before{ margin: -6px 0 0 -12px; border-width: 13px 12px 0 12px; border-top-color: #111; }
+	#panel_back::before{ border-width: 0 12px 13px 12px; border-bottom-color: #111; }
+	#panel{ flex: 1; min-height: 0; width: 240px; border-right: 0; gap: 1px 8px; padding: 4px 6px; }
+	.label{ margin: 1px 0; }
+	.bar{ height: 60px; }
+	#tools{ top: 30px; }
+	#room{ top: 40px; }
+	body.touch #tools .button{ min-height: 34px; }
+}
