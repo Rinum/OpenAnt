@@ -380,6 +380,14 @@ Critters.floor = function(terrain, x, y){
 	});
 };
 
+//What lies on such a tile, without the floor under it
+Critters.thing = function(terrain){
+	var thing = THINGS[terrain];
+	return floors['thing' + terrain] = floors['thing' + terrain] || paint(TILE, TILE, function(x, y){
+		return thing(x, y, mix(Math.floor(x) * 57 + Math.floor(y) * 911 + terrain)) || (thing(x - 2, y - 2, 0) ? [0, 0, 0, 102] : null);
+	});
+};
+
 root.Critters = Critters;
 
 })(this);

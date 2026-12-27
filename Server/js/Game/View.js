@@ -85,6 +85,38 @@ function repaint(image, change){
 	return canvas;
 }
 
+//A rock without the ground of its tile, to draw over the edge of a hole: the
+//grey pixels that lie together, and the shadow that touches them.
+function cutRock(image){
+	var kinds = [], keep = [], i = -1;
+	//2: stone, 1: shadow, 0: ground
+	if(!repaint(image, function(r, g, b, a){
+		var most = Math.max(r, g, b), grey = most - Math.min(r, g, b) <= 22;
+		kinds.push(grey && most >= 60 ? 2 : grey || most < 68 ? 1 : 0);
+		return [r, g, b, a];
+	})) return null;
+	//everything of at least this kind that hangs together with a pixel
+	function patch(start, kind){
+		var found = [start], seen = {};
+		seen[start] = true;
+		for(var k = 0; k < found.length; k++){
+			var x = found[k] % image.width;
+			[x ? -1 : 0, x < image.width - 1 ? 1 : 0, -image.width, image.width].forEach(function(step){
+				var next = found[k] + step;
+				if(seen[next] || !(kinds[next] >= kind)) return;
+				seen[next] = true;
+				found.push(next);
+			});
+		}
+		return found;
+	}
+	kinds.forEach(function(kind, start){
+		if(kind < 2 || keep[start] || patch(start, 2).length < 12) return;		//too small: a grain of sand
+		patch(start, 1).forEach(function(k){ keep[k] = true; });
+	});
+	return repaint(image, function(r, g, b, a){ return keep[++i] ? [r, g, b, a] : [0, 0, 0, 0]; });
+}
+
 //There is art for black and yellow ants. The rest is made from it.
 View.prepare = function(images){
 	images.red = repaint(images.black, function(r, g, b, a, inner){
@@ -97,8 +129,11 @@ View.prepare = function(images){
 	images.orange = repaint(images.yellow, function(r, g, b, a){
 		return [Math.min(255, r * 1.15 + 20), g * 0.55, b * 0.35, a];
 	}) || images.yellow;
+	for(var t = Sim.GROUNDS + Sim.PLANTS; images['t' + t]; t++) images['rock' + t] = cutRock(images['t' + t]);
 	Food.prepare();
 	Critters.prepare();
+	Ants.prepare(images.yellow);
+	Soil.prepare(images);
 	return images;
 };
 
@@ -167,6 +202,7 @@ View.prototype.take = function(snapshot, time){
 		var near = was && Math.abs(was[0] - ant.x) < 3 * TILE && Math.abs(was[1] - ant.y) < 3 * TILE;
 		ant.px = near ? was[0] : ant.x;
 		ant.py = near ? was[1] : ant.y;
+		if(near) Ants.keep(ant, old[ant.id]);
 		view.ants[ant.id] = ant;
 	});
 	for(var id in old)
@@ -228,64 +264,34 @@ View.prototype.paintGround = function(){
 			return {scale: scale, canvas: canvas, context: canvas.getContext('2d')};
 		});
 	}
-	this.painted = this.painted || [];
-	var images = this.images;
-	for(var i = 0; i < this.terrain.length; i++){
-		var t = this.terrain[i], cut = i >= LAYER && !t ? this.cuts(i) : 0;
-		if(this.painted[i] === t + cut * 16) continue;
-		this.painted[i] = t + cut * 16;
-		var from = i < LAYER ? (this.house ? Critters.floor(t, i % W, Math.floor(i / W)) : images['t' + t]) : t ? images.tunnel : cut ? this.cutDirt(cut) : images.dirt, fx = 0, fy = 0, size = TILE;
-		this.grounds.forEach(function(ground){
-			//half the size of the one before, so every dot is the average of four
-			var to = TILE * ground.scale, x = i % W * to, y = Math.floor(i / W) * to;
-			ground.context.drawImage(from, fx, fy, size, size, x, y, to, to);
-			from = ground.canvas;
-			fx = x;
-			fy = y;
-			size = to;
-		});
+	if(!this.dug){
+		//everything that is dug in the nests, in black: the water fills it
+		this.dug = document.createElement('canvas');
+		this.dug.width = W * TILE;
+		this.dug.height = H * TILE;
 	}
-};
-
-//The corners of a dirt tile that have tunnels on both sides are cut off. That
-//makes a passage out of tunnel tiles that only touch at their corners.
-//1: top left, 2: top right, 4: bottom right, 8: bottom left
-View.prototype.cuts = function(i){
-	var x = i % W, t = this.terrain;
-	var up = i - W >= LAYER && t[i - W], down = t[i + W], left = x && t[i - 1], right = x < W - 1 && t[i + 1];
-	return (up && left ? 1 : 0) + (up && right ? 2 : 0) + (down && right ? 4 : 0) + (down && left ? 8 : 0);
-};
-
-View.prototype.cutDirt = function(cut){
-	return this.cutTiles(cut)[0];
-};
-
-//only the corners that are cut off
-View.prototype.cutHoles = function(cut){
-	return this.cutTiles(cut)[1];
-};
-
-View.prototype.cutTiles = function(cut){
-	this.cut_tiles = this.cut_tiles || {};
-	if(this.cut_tiles[cut]) return this.cut_tiles[cut];
-	var canvas = document.createElement('canvas'), c = canvas.getContext('2d');
-	var holes = document.createElement('canvas'), h = holes.getContext('2d');
-	this.cut_tiles[cut] = [canvas, holes];
-	canvas.width = canvas.height = holes.width = holes.height = TILE;
-	c.drawImage(this.images.dirt, 0, 0, TILE, TILE);
-	//with one corner gone the passage is as wide as any other
-	var size = cut & (cut - 1) ? 14 : 24;
-	for(var y = 0; y < TILE; y += 2)
-		for(var x = 0; x < TILE; x += 2){
-			var edge = size + ((x * 7 + y * 13) % 5 < 2 ? 2 : 0), r = TILE - 2 - x, b = TILE - 2 - y;
-			if(cut & 1 && x + y < edge || cut & 2 && r + y < edge || cut & 4 && r + b < edge || cut & 8 && x + b < edge){
-				c.clearRect(x, y, 2, 2);
-				h.fillRect(x, y, 2, 2);
-			}
+	this.painted = this.painted || [];
+	var images = this.images, terrain = this.terrain, dug = this.dug.getContext('2d'), big = this.grounds[0], changed = [];
+	function isDug(x, y){ return x >= 0 && x < W && y < H && !!terrain[LAYER + y * W + x]; }
+	for(var i = 0; i < terrain.length; i++){
+		var t = terrain[i], tx = i % W, ty = Math.floor(i / W);
+		if(i >= LAYER){		//what a tunnel looks like depends on the tiles around it
+			t = 0;
+			for(var k = 0; k < 9; k++) if(ty - H + Math.floor(k / 3) > 0 && isDug(tx - 1 + k % 3, ty - H - 1 + Math.floor(k / 3))) t |= 1 << k;
 		}
-	c.globalCompositeOperation = 'destination-over';
-	c.drawImage(this.images.tunnel, 0, 0, TILE, TILE);
-	return this.cut_tiles[cut];
+		if(this.painted[i] === t) continue;
+		this.painted[i] = t;
+		if(i < LAYER) big.context.drawImage(this.house ? Critters.floor(t, tx, ty) : images['t' + t], tx * TILE, ty * TILE, TILE, TILE);
+		else Soil.paint(isDug, tx, ty - H, H, big.context, tx * TILE, ty * TILE, dug);
+		changed.push([tx, ty]);
+	}
+	//Half the size of the one before, so every dot is the average of four. All at
+	//the end: taking turns with the painting is slow
+	for(var n = 1; n < 3; n++){
+		var to = TILE * this.grounds[n].scale, from = this.grounds[n - 1].canvas, small = this.grounds[n].context;
+		if(changed.length > 200) small.drawImage(from, 0, 0, from.width, from.height, 0, 0, from.width / 2, from.height / 2);
+		else changed.forEach(function(at){ small.drawImage(from, at[0] * to * 2, at[1] * to * 2, to * 2, to * 2, at[0] * to, at[1] * to, to, to); });
+	}
 };
 
 View.prototype.placeOf = function(tile){
@@ -422,13 +428,16 @@ View.prototype.render = function(){
 	this.keepInside();
 
 	//the water rises and falls smoothly, also between two rows
-	var most = Math.min(200, time - (this.drawn_at || time)) / 1000 * Sim.TPS / Sim.RISE * 1.3, rows = this.now.water - this.level;
+	var seconds = Math.min(200, time - (this.drawn_at || time)) / 1000;
+	var most = seconds * Sim.TPS / Sim.RISE * 1.3, rows = this.now.water - this.level;
 	this.drawn_at = time;
 	this.level = Math.abs(rows) > 2 ? this.now.water : this.level + Math.max(-most, Math.min(most, rows));
 
 	c.setTransform(1, 0, 0, 1, 0, 0);
 	c.fillStyle = '#1b120b';
 	c.fillRect(0, 0, this.canvas.width, this.canvas.height);
+	for(i in this.ants) at[i] = Ants.move(this.ants[i], at[i], seconds, this.view !== 'surface');
+
 	//whole pixels, or lines show between the tiles
 	var left = Math.round(this.canvas.width / 2 - this.x * this.zoom), top = Math.round(this.canvas.height / 2 - this.y * this.zoom);
 	c.setTransform(this.zoom, 0, 0, this.zoom, left, top);
@@ -482,21 +491,34 @@ View.prototype.render = function(){
 			c.arc(ex + TILE / 2, ey + TILE / 2, 20, 0, 2 * Math.PI);
 			c.stroke();
 			c.globalAlpha = 1;
-			var closed = view.terrain[e[1]];
-			if(closed >= Sim.GROUNDS + Sim.PLANTS){		//somebody put a rock on it
-				var stone = view.house ? Critters.floor(closed, 1, 1) : images['t' + closed];
-				c.drawImage(stone, 4, 4, 24, 24, ex + 1, ey + 1, 30, 30);
-			}
 		} else if(view.placeOf(e[2]) === view.view){
 			//daylight falls in
 			var bx = e[2] % W * TILE + TILE / 2, by = Math.floor(e[2] / W) * TILE;
-			var light = c.createLinearGradient(0, by, 0, by + TILE * 1.6);
+			var beam = view.beam = view.beam || document.createElement('canvas'), b = beam.getContext('2d');
+			beam.width = 2 * TILE;		//this empties it as well
+			beam.height = 2 * TILE;
+			b.drawImage(view.dug, bx - TILE, by - LAYER / W * TILE, 2 * TILE, 2 * TILE, 0, 0, 2 * TILE, 2 * TILE);
+			var light = b.createLinearGradient(0, 0, 0, TILE * 1.7);
 			light.addColorStop(0, 'rgba(190,225,255,0.75)');
 			light.addColorStop(1, 'rgba(190,225,255,0)');
-			c.fillStyle = light;
-			c.fillRect(bx - TILE / 2, by, TILE, TILE * 1.6);
+			b.globalCompositeOperation = 'source-in';
+			b.fillStyle = light;
+			b.fillRect(0, 0, 2 * TILE, 2 * TILE);
+			c.drawImage(beam, bx - TILE, by);
 		}
 	});
+	//A hole is wider than its tile: the rocks on it and around it lie on top
+	if(this.view === 'surface')
+		this.entrances.forEach(function(e){
+			for(var dy = -1; dy <= 1; dy++)
+				for(var dx = -1; dx <= 1; dx++){
+					var rx = e[1] % W + dx, ry = Math.floor(e[1] / W) + dy, t = view.terrain[ry * W + rx];
+					if(rx < 0 || ry < 0 || rx >= W || ry >= H || t < Sim.GROUNDS + Sim.PLANTS) continue;
+					var rock = view.house ? Critters.thing(t) : images['rock' + t];
+					var more = dx || dy ? 0 : 4;		//the one that closes the hole is a bit bigger
+					if(rock) c.drawImage(rock, rx * TILE - more, ry * TILE - more, TILE + 2 * more, TILE + 2 * more);
+				}
+		});
 
 	for(i = 0; i < this.food.length; i++){
 		x = this.food[i] % W * TILE;
@@ -660,12 +682,7 @@ View.prototype.pools = function(){
 		var c = canvas.getContext('2d');
 		c.globalCompositeOperation = 'source-over';
 		c.clearRect(0, 0, area.w, area.h);
-		for(var y = 0; y < H; y++)
-			for(var x = 0; x < W / 2; x++){
-				var i = (H + y) * W + left + x, cut = !view.terrain[i] && view.cuts(i);
-				if(view.terrain[i]) c.fillRect(x * TILE, y * TILE, TILE, TILE);
-				else if(cut) c.drawImage(view.cutHoles(cut), x * TILE, y * TILE);
-			}
+		c.drawImage(view.dug, left * TILE, 0, area.w, area.h, 0, 0, area.w, area.h);
 		c.globalCompositeOperation = 'source-in';
 		var deep = c.createLinearGradient(0, area.h / 2, 0, area.h);
 		deep.addColorStop(0, n ? '#cfe6ff' : '#4d8fd8');
@@ -679,30 +696,33 @@ View.prototype.pools = function(){
 
 //where the jaws of an ant are, from its middle
 View.prototype.jaws = function(ant){
-	var size = ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.WORKER ? 32 : 40, reach = size * (ant.dir < 4 ? 0.46 : 0.36);
-	return [[0, 0, 1, -1, -1, 1, -1, 1][ant.dir] * reach, [-1, 1, 0, 0, -1, -1, 1, 1][ant.dir] * reach];
+	var reach = 0.47 * (ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.WORKER ? 32 : 40), angle = Ants.angle(ant);
+	return [Math.sin(angle) * reach, -Math.cos(angle) * reach];
+};
+
+//the name of the picture of an ant
+View.prototype.colorOf = function(ant){
+	if(ant.role === 1) return ant.side ? 'orange' : 'yellow';
+	return ant.side ? 'red' : this.view === 'surface' ? 'black' : 'black_under';
 };
 
 View.prototype.drawDead = function(dead, time){
 	var c = this.context, images = this.images, ant = dead.ant, age = (time - dead.time) / 9000;
-	var sheet = !dead.time && dead.time !== undefined ? images.black : ant.role === 1 ? (ant.side ? images.orange : images.yellow) : ant.side ? images.red : this.view === 'surface' ? images.black : images.black_under;
+	var color = dead.time === 0 ? 'black' : this.colorOf(ant);
 	var size = ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.WORKER ? 32 : 40;
 	c.save();
 	c.globalAlpha = 0.6 * (1 - age);
 	c.translate(dead.x + TILE / 2, dead.y + TILE / 2);
 	c.rotate(ant.id % 7);
 	c.scale(1, 0.7);
-	c.drawImage(sheet, 32, 0, 32, 32, -size / 2, -size / 2, size, size);
+	if(Ants.ready()) Ants.drawDead(c, ant, color);
+	else c.drawImage(images[color], 32, 0, 32, 32, -size / 2, -size / 2, size, size);
 	c.restore();
 };
 
 View.prototype.drawAnt = function(ant, at, time, mine){
 	var c = this.context, images = this.images, size = ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.WORKER ? 32 : 40;
-	var middle_x = at[0] + TILE / 2, middle_y = at[1] + TILE / 2, sheet;
-	if(ant.role === 1)
-		sheet = ant.side ? images.orange : images.yellow;
-	else
-		sheet = ant.side ? images.red : this.view === 'surface' ? images.black : images.black_under;
+	var middle_x = at[0] + TILE / 2, middle_y = at[1] + TILE / 2, color = this.colorOf(ant);
 
 	if(mine){
 		c.strokeStyle = '#ff3';
@@ -723,13 +743,16 @@ View.prototype.drawAnt = function(ant, at, time, mine){
 		middle_x += Math.sin(time / 28 + ant.id) * 2.5;
 		middle_y += Math.cos(time / 23 + ant.id * 2) * 2.5;
 	}
-	var sx = ant.dir % 4 * 32, sy = ant.dir < 4 ? 0 : 32;
-	c.drawImage(sheet, sx, sy, 32, 32, middle_x - size / 2, middle_y - size / 2, size, size);
+	//whole dots on the screen, or the thin legs flicker
+	middle_x = Math.round(middle_x * this.zoom) / this.zoom;
+	middle_y = Math.round(middle_y * this.zoom) / this.zoom;
+	if(Ants.ready()) Ants.draw(c, ant, color, middle_x, middle_y, time);
+	else c.drawImage(images[color], ant.dir % 4 * 32, ant.dir < 4 ? 0 : 32, 32, 32, middle_x - size / 2, middle_y - size / 2, size, size);
 	if(ant.kind === Sim.BREEDER || ant.kind === Sim.QUEEN && this.now.landing && ant.role === 1){
 		//wings, folded over the back
 		c.save();
 		c.translate(middle_x, middle_y);
-		c.rotate([-90, 90, 0, 180, -135, -45, 135, 45][ant.dir] * Math.PI / 180);
+		c.rotate(Ants.angle(ant) - Math.PI / 2);
 		c.fillStyle = 'rgba(226,236,255,0.62)';
 		c.strokeStyle = 'rgba(90,100,130,0.8)';
 		c.lineWidth = 1;
