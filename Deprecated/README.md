@@ -26,7 +26,7 @@ You can look for information at:
     * <http://www.reddit.com/r/openant>
 
 * Open Ant home page/wiki
-    * <http://openant.com>
+    * <https://rinum.github.io/OpenAnt/>
 
 * Project home
     * <https://github.com/Rinum/OpenAnt>
