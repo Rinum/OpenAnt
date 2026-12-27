@@ -75,7 +75,6 @@ Good to know:
 * `Server/js/openant.js`: puts it together, mouse, keys and the panel.
 * `Server/js/windows.js`: the graphs and the map of the yard.
 * `Server/js/Prime`: the small framework underneath.
-* `Deprecated`: the first version, a desktop game in Python. The art and the music come from there.
 
 Tests of the rules, and computer against computer:
 
@@ -98,6 +97,14 @@ You can look for information at:
 * Issue list at Github (report bugs here)
     * <https://github.com/Rinum/OpenAnt/issues>
 
+# Credits
+
+OpenAnt is inspired by [SimAnt][1], the 1991 game by Maxis, designed by Will Wright. It is a fan project and has no
+connection to Maxis or its owners.
+
+Did your art, music, code or anything else from the [2011 version][7] end up in this game? [Reach out to me][8] and I will
+add you here.
+
 # License
 
 [GNU General Public License v3][6]. `peerjs.min.js` and `moment.min.js` are under the MIT license.
@@ -107,3 +114,5 @@ You can look for information at:
 [4]: https://peerjs.com/
 [5]: https://github.com/peers/peerjs-server
 [6]: http://www.gnu.org/copyleft/gpl.html
+[7]: https://github.com/Rinum/OpenAnt/tree/08d1686/Deprecated
+[8]: https://github.com/Rinum/OpenAnt/issues
