@@ -136,6 +136,7 @@ View.prepare = function(images){
 	Food.prepare();
 	Spider.prepare(images.spider);
 	Critters.prepare();
+	Mower.prepare();
 	Ants.prepare(images.yellow);
 	Soil.prepare(images);
 	return images;
@@ -659,7 +660,7 @@ View.prototype.drawEvent = function(event, tick, time){
 	c.rect(area.x, area.y, area.w, area.h);
 	c.clip();
 	if(event.kind === 'feet') Critters.drawFeet(c, event, tick);
-	if(event.kind === 'mower') Critters.drawMower(c, event, tick, time);
+	if(event.kind === 'mower') Mower.draw(c, event, tick, time, this.zoom);
 	if(event.kind === 'spray') Critters.drawSpray(c, event, tick, time);
 	c.restore();
 };

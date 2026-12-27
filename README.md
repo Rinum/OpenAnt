@@ -59,6 +59,7 @@ Good to know:
 * `Server/js/Game/View.js`: draws the world and moves the camera.
 * `Server/js/Game/Ants.js`: how ants look and walk. It takes the bodies from the team's pictures and adds moving legs and antennae.
 * `Server/js/Game/Spider.js`: how the spider looks and walks. Its head is the face on the team's button.
+* `Server/js/Game/Mower.js`: how the lawn mower looks.
 * `Server/js/Game/Soil.js`: how the dirt and the tunnels in it look.
 * `Server/js/Game/Ground.js`: how the yard looks: the ground, plants, twigs, pebbles and boulders.
 * `Server/js/Game/Food.js`, `Server/js/Game/Critters.js`: paint the food, the bugs and everything else that has no picture.

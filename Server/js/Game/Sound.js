@@ -208,8 +208,9 @@ Sound.prototype.follow = function(snapshot, view){
 			var from = step || event.steps[0];
 			place = at(view, from[0] + 3, from[1] + 3);
 			var loud = step ? 0.3 + 0.7 * place.near : 0.05 + 0.25 * near;
-			this.play(snapshot.house ? 'wood' : 'grass', 1.6 * loud, place, 0.72);
-			this.thump(0.55 * loud);
+			//a big foot is slower and deeper than the recording
+			this.play(snapshot.house ? 'wood' : 'grass', (snapshot.house ? 1.6 : 2) * loud, place, snapshot.house ? 0.72 : 0.85);
+			this.thump((snapshot.house ? 0.5 : 0.3) * loud);
 		}
 	}
 	this.small(snapshot, view, under);

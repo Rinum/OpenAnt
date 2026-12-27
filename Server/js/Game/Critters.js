@@ -3,7 +3,7 @@
  * version 3 or later.
  *
  * Paints everything that is not an ant: caterpillar, sow bugs, ant lions,
- * spider, feet, lawn mower, rain, bug spray, and the floor of the house. All of
+ * feet, rain, bug spray, and the floor of the house. All of
  * it pixel by pixel, to go with the ants and the ground.
  */
 (function(root){
@@ -87,7 +87,6 @@ Critters.prepare = function(){
 		return [Math.min(255, 158 * k), Math.min(255, 112 * k), Math.min(255, 66 * k)];
 	});
 	art.shoe = shoe();
-	art.mower = mower();
 };
 
 //Things of the size of the garden are painted small and shown four times as big.
@@ -108,30 +107,6 @@ function shoe(){
 		var light = -nx * 26 - (t - 0.4) * 30 + noise;
 		if(t > 0.3 && t < 0.56 && Math.abs(nx) < 0.42 && Math.floor(y / 3) % 2) return [226, 222, 210];		//laces
 		return [124 + light, 72 + light * 0.8, 40 + light * 0.6];
-	});
-}
-
-function mower(){
-	var w = Sim.MOWER_LENGTH * TILE / BIG, h = Sim.MOWER_W * TILE / BIG;	//48 x 64, driving to the right
-	return paint(w, h, function(x, y){
-		var noise = (mix(Math.floor(x) * 71 + Math.floor(y) * 331) - 0.5) * 12, cy = h / 2;
-		//wheels
-		if((x < 13 && x > 1 || x > w - 14 && x < w - 2) && (y < 9 || y > h - 9))
-			return Math.floor(x / 2) % 2 ? [24, 24, 24] : [46, 46, 48];
-		if(y < 5 || y > h - 5) return null;
-		//handle bars at the back
-		if(x < 6) return Math.abs(Math.abs(y - cy) - 15) < 1.6 ? [40, 40, 44] : null;
-		var dx = (x - w / 2 - 3) / (w / 2 - 3), dy = (y - cy) / (h / 2 - 5), far = Math.pow(Math.abs(dx), 4) + Math.pow(Math.abs(dy), 4);
-		if(far > 1) return null;
-		if(far > 0.82) return [70, 8, 6];
-		var engine = Math.hypot((x - w / 2 - 2) / 13, (y - cy) / 13);
-		if(engine < 1){
-			if(engine > 0.88) return [20, 20, 22];
-			if(engine < 0.34) return [226, 196, 40];
-			return Math.floor((Math.atan2(y - cy, x - w / 2 - 2) + Math.PI) * 4) % 2 ? [92 + noise, 94 + noise, 100 + noise] : [58 + noise, 60 + noise, 66 + noise];
-		}
-		var light = -dx * 14 - dy * 26 + noise;
-		return [196 + light, 30 + light * 0.5, 24 + light * 0.4];
 	});
 }
 
@@ -222,26 +197,6 @@ Critters.drawFeet = function(c, event, tick){
 		});
 		c.globalAlpha = 1;
 	});
-};
-
-Critters.drawMower = function(c, event, tick, time){
-	var at = Sim.mowerAt(event, tick);
-	if(!at) return;
-	var w = Sim.MOWER_LENGTH * TILE, h = Sim.MOWER_W * TILE, x = at[0] * TILE, y = at[1] * TILE;
-	c.fillStyle = 'rgba(0,0,0,0.35)';
-	c.fillRect(x + 8, y + 14, w - 8, h - 16);
-	turned(c, x + w / 2, y + h / 2 + Math.sin(time / 18) * 1.5, at[2] ? Math.PI : 0, function(){
-		big(c, art.mower, -w / 2, -h / 2, w, h);
-	});
-	//grass and dirt fly out behind it
-	c.fillStyle = '#7da03c';
-	for(var i = 0; i < 46; i++){
-		var age = (time / 380 + mix(i * 77)) % 1, out = age * 130;
-		var gx = at[2] ? x + w + out : x - out, gy = y + h * mix(i * 31 + 5) + (mix(i * 13) - 0.5) * 70 * age;
-		c.globalAlpha = 1 - age;
-		c.fillRect(Math.round(gx), Math.round(gy), 4, 4);
-	}
-	c.globalAlpha = 1;
 };
 
 Critters.drawSpray = function(c, event, tick, time){
