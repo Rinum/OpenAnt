@@ -86,7 +86,9 @@ GameController.prototype.stop = function(){
 	$('over').hidden = true;
 	$('messages').textContent = '';
 	$('tools').hidden = true;
-	$('room').hidden = true;
+	$('room').hidden = $('invite').hidden = true;
+	this.room = null;
+	this.company = 1;		//players the last time we looked
 	$('waiting').hidden = true;
 	document.body.classList.remove('online');
 	this.refreshToggles();
@@ -165,12 +167,21 @@ GameController.prototype.startOnline = function(room){
 	});
 };
 
+//Also called when the game moves to another host. The box only opens by itself
+//the first time; the Invite button brings it back whenever it is wanted.
 GameController.prototype.showRoom = function(name, is_public){
-	$('room').hidden = is_public;
+	$('invite').hidden = is_public;
+	if(this.room !== name) this.showInvite(!is_public);
+	this.room = name;
 	if(!is_public){
 		$('room_link').value = window.location.href.split('#')[0] + '#' + name;
 		window.history.replaceState(null, '', '#' + name);
 	}
+};
+
+GameController.prototype.showInvite = function(on){
+	$('room').hidden = !on;
+	$('invite').classList.toggle('on', on);
 };
 
 GameController.prototype.leave = function(){
@@ -217,6 +228,9 @@ GameController.prototype.take = function(snapshot){
 		$('over').hidden = true;
 		this.view.follow = true;
 	}
+	//somebody came in: the link has done its work
+	if(this.net && snapshot.players.length > this.company) this.showInvite(false);
+	this.company = snapshot.players.length;
 	this.view.take(snapshot, performance.now());
 	if(this.is_demo)
 		return this.drawPanel(snapshot);
@@ -319,7 +333,7 @@ GameController.prototype.bindMouse = function(){
 		var key = event.key.toLowerCase();
 		if(key === 'escape'){
 			if(!$('help').hidden) $('help').hidden = true;
-			else { game.setTool(null); game.setExchange(false); }
+			else { game.setTool(null); game.setExchange(false); game.showInvite(false); }
 		}
 		if(!$('menu').hidden) return;
 		if(/^arrow/.test(key) || 'wasd'.indexOf(key) >= 0){
@@ -520,9 +534,14 @@ GameController.prototype.bindPanel = function(){
 	click('again', function(){ game.startLocal(game.options); });
 	click('over_menu', function(){ game.leave(); });
 	click('waiting_leave', function(){ game.leave(); });
+	click('invite', function(){ game.showInvite($('room').hidden); });
+	click('room_close', function(){ game.showInvite(false); });
 	click('copy', function(){
 		$('room_link').select();
-		var done = function(){ game.say('Copied. Send it to your friends.'); };
+		var done = function(){
+			game.showInvite(false);
+			game.say('Copied. Send it to your friends. The Invite button shows the link again.');
+		};
 		if(navigator.clipboard) navigator.clipboard.writeText($('room_link').value).then(done, function(){});
 		else if(document.execCommand('copy')) done();
 	});
