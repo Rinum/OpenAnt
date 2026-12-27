@@ -446,16 +446,21 @@ GameController.prototype.bindMouse = function(){
 			return;
 		}
 		//event.timeStamp: when it happened, not when a busy phone got around to it
-		var tile = game.view.tileAt(p.x, p.y), time = event.timeStamp;
-		if(tile < 0) return;
+		var tile = game.view.tileAt(p.x, p.y), time = event.timeStamp, sky = game.view.inSky(p.x, p.y);
+		if(tile < 0 && !sky) return;
 		var twice = last && time - last.time < 500 && Math.hypot(p.x - last.x, p.y - last.y) < 24;
 		//The camera may have moved since the first click: that one counts.
 		var who = game.view.antAt(p.x, p.y, 15), id = who ? who.id : null;
 		if(twice){
 			tile = last.tile;
 			id = last.id || id;
+			sky = last.sky;
 		}
-		last = twice ? null : {tile: tile, time: time, x: p.x, y: p.y, id: id};
+		last = twice ? null : {tile: tile, time: time, x: p.x, y: p.y, id: id, sky: sky};
+		if(sky){
+			if(twice) game.goThrough();
+			return;
+		}
 		game.view.expect();
 		game.command({type: twice ? 'act' : 'move', x: tile % Sim.W, y: Math.floor(tile / Sim.W), ant: id});
 	});
@@ -593,6 +598,28 @@ GameController.prototype.toggleAlarm = function(){
 /*
  * The panel
  */
+
+//Out of the nest, or home. Whoever runs the game picks the way; the tile is for
+//hosts with an older version, and to mark it at once.
+GameController.prototype.goThrough = function(){
+	var view = this.view, me = view.now && view.now.you, best = null, least = Infinity;
+	if(!me) return;
+	var place = view.placeOf(me.at), side = view.now.side;
+	view.entrances.forEach(function(e){
+		var tile = place === 'surface' ? e[1] : e[2];
+		if(place === 'surface' ? e[0] !== side : view.placeOf(tile) !== place) return;
+		var far = Math.max(Math.abs(tile % Sim.W - me.at % Sim.W), Math.abs(Math.floor(tile / Sim.W) - Math.floor(me.at / Sim.W)));
+		if(far < least){
+			least = far;
+			best = tile;
+		}
+	});
+	//the camera goes to the ant and along with it, wherever we were looking
+	if(place === view.view) view.follow = true;
+	else this.findMe();
+	if(best !== null || place !== 'surface')
+		this.command({type: 'act', through: true, x: (best === null ? me.at : best) % Sim.W, y: Math.floor((best === null ? me.at : best) / Sim.W)});
+};
 
 GameController.prototype.findMe = function(){
 	var now = this.view.now;
@@ -732,7 +759,13 @@ GameController.prototype.bindPanel = function(){
 	});
 	click('auto_jobs', function(){ game.command({type: 'auto', what: 'jobs', on: !(view.now && view.now.auto[0])}); });
 	click('auto_caste', function(){ game.command({type: 'auto', what: 'caste', on: !(view.now && view.now.auto[1])}); });
-	click('dig_hole', function(){ game.command({type: game.holds ? 'put' : 'dig'}); });
+	click('dig_hole', function(){ game.command({type: 'dig'}); });
+	click('put_down', function(){ game.command({type: 'put'}); });
+	click('door', function(){
+		if(view.now && view.now.landing) game.command({type: 'dig'});
+		else game.goThrough();
+	});
+	view.hint = words('Double-click up here to go outside');
 	click('exchange', function(){ game.setExchange(!game.exchange); });
 	click('scent', function(){
 		view.show_scent = !view.show_scent;
@@ -1147,14 +1180,14 @@ GameController.prototype.drawPanel = function(snapshot){
 		(you.energy < 50 ? (you.food ? 'You are hungry: press Eat. ' : words('You are hungry: double-click on food to eat. ')) : '') +
 		(you.food ? 'Carrying food. ' : you.holds ? 'Carrying ' + (you.holds === 'rock' ? 'a rock. ' : 'the young. ') : '') +
 		(you.followers ? you.followers + ' following. ' : '') + (you.raiders ? you.raiders + ' attacking. ' : '');
-	//while it carries something this button puts it down
-	var holds = !!(you && you.holds), button = $('dig_hole');
-	if(holds !== !!this.holds){
-		this.holds = holds;
-		this.dig_title = this.dig_title || button.title;
-		button.textContent = holds ? 'Put down' : 'Dig hole';
-		button.title = holds ? 'Put down what you carry, right where you are' : this.dig_title;
+	$('put_down').hidden = !you || !you.holds;
+	//the way out, or home. A young queen without a nest has to dig one first
+	var door = snapshot.landing ? 'Dig hole' : you && this.view.placeOf(you.at) !== 'surface' ? 'Exit Nest' : 'Enter Nest';
+	if($('door').textContent !== door){
+		$('door').textContent = door;
+		$('door').title = {'Dig hole': 'Start your nest right where you are', 'Exit Nest': 'Go outside by the closest entrance', 'Enter Nest': 'Go home into your nest'}[door];
 	}
+	$('door').disabled = !you || door === 'Enter Nest' && !this.view.entrances.some(function(e){ return e[0] === side; });
 	$('attack').hidden = !you || !you.followers;
 	$('release').disabled = $('release_half').disabled = !you || !(you.followers || you.raiders);
 };
