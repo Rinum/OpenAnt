@@ -7,10 +7,18 @@ Open Ant is an open source game inspired by [Sim Ant][1]. It runs in the browser
 You are the yellow ant of the black colony. Your nest mates gather food, dig and raise the young by themselves. You set
 how many of them do what, and lead them into battle. Kill the red queen before the red colony gets to yours.
 
-* **Play alone** against the computer: easy, normal or hard.
+* **Play alone** against the computer: easy, normal or hard. Kill the red queen on one patch of ground.
+* **Full game**: land as a young queen, raise winged ants, send them on mating flights and spread over the yard and into
+  the house. You win when no red colony is left and most of the house is yours.
 * **Quick match**: join whoever is playing right now, up to 8 in a game.
 * **Play with friends**: send them a link. Black against red, or everybody against the computer.
-* **Experiment**: put down food, ants, rocks and spiders and see what happens.
+* **Experiment**: put down food, ants, rocks, bugs or a rain storm and see what happens. Only when you play alone.
+
+A game on your own is kept in the browser, so you can go on later.
+
+You are not alone out there. A spider hunts ants, and takes a big band to bring down. A caterpillar becomes food for
+everybody when enough ants surround it. Ant lions wait at the bottom of their pits. Sow bugs are only in the way. Rain
+floods the deep parts of the nests and washes scents away, and feet, the lawn mower and bug spray come without much warning.
 
 People can come and go during an online game. New players join the smaller team, the ant of a player who leaves becomes
 a normal ant, and the computer runs a colony that has no players.
@@ -45,10 +53,15 @@ Good to know:
 # The code
 
 * `Server/js/Game/Sim.js`: the rules. No graphics and no network, so it also runs in Node.js.
+* `Server/js/Game/Nature.js`: more rules: spider, bugs, rain, feet, lawn mower and bug spray.
+* `Server/js/Game/Nest.js`: more rules: digging, the rooms of a nest, and who carries what where.
+* `Server/js/Game/Yard.js`: the full game: all the patches of the yard and the house.
 * `Server/js/Game/View.js`: draws the world and moves the camera.
-* `Server/js/Game/Food.js`: paints the food.
+* `Server/js/Game/Food.js`, `Server/js/Game/Critters.js`: paint the food, the bugs and everything else that has no picture.
+* `Server/js/Game/Sound.js`: footsteps, rain, the mower and the spray.
 * `Server/js/Game/Net.js`: rooms, quick match, and moving a game to another player.
 * `Server/js/openant.js`: puts it together, mouse, keys and the panel.
+* `Server/js/windows.js`: the graphs and the map of the yard.
 * `Server/js/Prime`: the small framework underneath.
 * `Deprecated`: the first version, a desktop game in Python. The art and the music come from there.
 
