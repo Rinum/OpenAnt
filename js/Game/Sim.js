@@ -206,7 +206,7 @@ Sim.prototype.step = function(i, d, dig){
 	if(!this.passable(n) && !(dig && this.diggable(n)))
 		return -1;
 	//no squeezing diagonally between two rocks. Tunnels do go diagonally: see
-	//cutDirt in View.js for how that looks
+	//Soil.js for how that looks
 	if(d > 3 && !under(i) && !this.passable(yOf(i) * W + x) && !this.passable(y * W + xOf(i)))
 		return -1;
 	return n;
