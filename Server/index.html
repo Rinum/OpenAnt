@@ -113,6 +113,8 @@
 					<button id="room_close" class="button" title="Close" aria-label="Close">&times;</button>
 					Invite friends with this link:<br>
 					<input id="room_link" readonly aria-label="Link to this room"> <button id="copy" class="button">Copy</button>
+					<div id="people" aria-live="polite"></div>
+					<div id="delay"></div>
 				</div>
 				<div id="tools" hidden>
 					<button class="button" data-tool="food">Food</button>
@@ -162,7 +164,10 @@
 
 		<div id="waiting" class="window" hidden>
 			<div>
-				<p id="waiting_text"></p>
+				<p id="waiting_text" role="status"></p>
+				<p id="waiting_help" class="small" hidden></p>
+				<button id="waiting_reload" class="button" hidden>Reload</button>
+				<button id="waiting_play" class="button" hidden>Start without them</button>
 				<button id="waiting_leave" class="button">Back to the menu</button>
 			</div>
 		</div>
@@ -173,8 +178,9 @@
 				<p>Raise a colony. Defeat the other queen.</p>
 				<p id="menu_error" role="alert"></p>
 				<button id="resume" class="button" hidden>Back to the game</button>
-				<button id="join" class="button" hidden>Join your friend's game</button>
-				<div class="row">
+				<p class="invited">This link leads to a game with your friends.</p>
+				<button id="join" class="button invited">Join your friend's game</button>
+				<div class="row other">
 					<button id="play" class="button">Play alone</button>
 					<select id="level" aria-label="Strength of the computer">
 						<option value="1">Easy</option>
@@ -182,23 +188,25 @@
 						<option value="3">Hard</option>
 					</select>
 				</div>
-				<button id="full" class="button" title="Spread over 192 patches of ground and drive the humans out of the house">Full game: the yard and the house</button>
-				<div id="saved" class="row" hidden>
+				<button id="full" class="button other" title="Spread over 192 patches of ground and drive the humans out of the house">Full game: the yard and the house</button>
+				<div id="saved" class="row other" hidden>
 					<button id="continue_quick" class="button">Continue</button>
 					<button id="continue_full" class="button">Continue full game</button>
 				</div>
 				<hr>
 				<div class="row"><label for="name">Your name</label> <input id="name" maxlength="16" autocomplete="off"></div>
-				<button id="quick" class="button">Quick match online</button>
-				<button id="friends" class="button">Play with friends</button>
-				<div id="friends_choice" class="row" hidden>
+				<button id="quick" class="button other">Quick match online</button>
+				<button id="friends" class="button other">Play with friends</button>
+				<div id="friends_choice" class="row other" hidden>
 					<button id="friends_teams" class="button">Black against red</button>
 					<button id="friends_together" class="button">All against the computer</button>
 				</div>
+				<button id="last_room" class="button other" title="The room with your friends where you played last" hidden>Back to the last room</button>
 				<p class="small">Online, players' browsers connect to each other directly, so other players could find out your IP address.</p>
 				<hr>
 				<div class="row">
-					<button id="menu_experiment" class="button">Experiment</button>
+					<button id="not_join" class="button invited">Play something else</button>
+					<button id="menu_experiment" class="button other">Experiment</button>
 					<button id="menu_help" class="button">How to play</button>
 				</div>
 				<p class="small"><a href="https://github.com/Rinum/OpenAnt">Open source</a>, inspired by SimAnt.</p>
@@ -209,6 +217,7 @@
 			<div>
 				<h2 id="over_title"></h2>
 				<p id="over_text"></p>
+				<p id="over_next" class="small" hidden></p>
 				<button id="again" class="button">Play again</button>
 				<button id="over_menu" class="button">Menu</button>
 			</div>

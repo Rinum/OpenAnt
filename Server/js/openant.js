@@ -193,7 +193,8 @@ GameController.prototype.startClock = function(){
 	this.seen = null;
 };
 
-GameController.prototype.startOnline = function(room){
+//invited: by the link of a friend, who should be there already
+GameController.prototype.startOnline = function(room, invited){
 	if(typeof Peer === 'undefined'){
 		this.say('Playing online is not available.');
 		return;
@@ -203,23 +204,21 @@ GameController.prototype.startOnline = function(room){
 	var game = this, name = Net.cleanName($('name').value);
 	remember('name', name);
 	$('menu').hidden = true;
-	$('waiting').hidden = false;
-	$('waiting_text').textContent = room ? 'Entering the room...' : 'Looking for a game...';
+	this.showWaiting(room ? 'Entering the room...' : 'Looking for a game...');
 	if(remember('sound') !== 'off') this.sound.setOn(true);
 	this.refreshToggles();
 	document.body.classList.add('online');
 	this.net = new Net({
 		room: room,
+		invited: invited,
 		name: name,
 		peer: window.OPENANT_PEER,
 		on: {
-			status: function(text){
-				$('waiting').hidden = false;
-				$('waiting_text').textContent = text;
-			},
-			snapshot: function(snapshot){
+			status: function(text){ game.showWaiting(text); },
+			alone: function(version){ game.showAlone(version); },
+			snapshot: function(snapshot, span){
 				$('waiting').hidden = true;
-				game.take(snapshot);
+				game.take(snapshot, span);
 			},
 			role: function(host){ game.is_host = host; },
 			room: function(name, is_public){ game.showRoom(name, is_public); },
@@ -232,6 +231,24 @@ GameController.prototype.startOnline = function(room){
 	});
 };
 
+GameController.prototype.showWaiting = function(text){
+	$('waiting').hidden = false;
+	$('waiting_text').textContent = text;
+	$('waiting_help').hidden = $('waiting_play').hidden = $('waiting_reload').hidden = true;
+};
+
+//We followed a link and nobody is there. Never start a game as if they were.
+//version: when a friend was found with an 'older' or 'newer' version of the game
+GameController.prototype.showAlone = function(version){
+	this.showWaiting(version ? 'Your friend has ' + (version === 'older' ? 'an older' : 'a newer') + ' version of the game.' : 'Nobody else is in this room right now.');
+	$('waiting_help').textContent = version === 'older' ? 'Ask them to reload their page and to join again. The game starts by itself when they are here.' :
+		version ? 'Reload this page to get it, then join again.' :
+		'Ask your friend to open the same link, or to go back to the page of the game if they left it. Keep this page open: the game starts by itself when they are here.';
+	$('waiting_help').hidden = false;
+	$('waiting_reload').hidden = version !== 'newer';
+	$('waiting_play').hidden = version === 'newer';
+};
+
 //Also called when the game moves to another host. The box only opens by itself
 //the first time; the Invite button brings it back whenever it is wanted.
 GameController.prototype.showRoom = function(name, is_public){
@@ -241,12 +258,28 @@ GameController.prototype.showRoom = function(name, is_public){
 	if(!is_public){
 		$('room_link').value = window.location.href.split('#')[0] + '#' + name;
 		window.history.replaceState(null, '', '#' + name);
+		remember('room', name);
 	}
 };
 
 GameController.prototype.showInvite = function(on){
 	$('room').hidden = !on;
 	$('invite').classList.toggle('on', on);
+};
+
+//Who is here, in the box with the link and on its button.
+GameController.prototype.showPeople = function(snapshot){
+	var ping = this.net.ping, delay = ping === null ? '' : 'Your connection to the host: ' + Math.round(ping / 10) * 10 + ' ms' + (ping > 250 ? ', slow' : '');
+	if($('delay').textContent !== delay) $('delay').textContent = delay;
+	var people = snapshot.players.map(function(player){
+		return player.name + ' (' + (player.side === Sim.RED ? 'red' : 'black') + ')';
+	}).join(', ');
+	if(people === this.people) return;
+	this.people = people;
+	$('people').textContent = snapshot.players.length > 1 ? 'Playing now: ' + people : 'Nobody else is here yet. ' + (TOUCH ?
+		'They can only join while this page is on your screen, so come back to it after you send the link.' :
+		'Keep this page open. It may be in the background.');
+	$('invite').textContent = snapshot.players.length > 1 ? 'Players: ' + snapshot.players.length : 'Invite';
 };
 
 GameController.prototype.leave = function(){
@@ -257,6 +290,8 @@ GameController.prototype.leave = function(){
 
 GameController.prototype.command = function(command){
 	if(this.is_demo) return;
+	if(this.net && (command.type === 'move' || command.type === 'act'))
+		this.view.aim = {tile: command.y * Sim.W + command.x, until: performance.now() + 700};
 	if(this.net) this.net.command(command);
 	else if(this.sim) this.sim.command('me', command);
 };
@@ -291,7 +326,7 @@ GameController.prototype.run = function(){
 	this.scrollCamera(now);
 };
 
-GameController.prototype.take = function(snapshot){
+GameController.prototype.take = function(snapshot, span){
 	var restarted = this.view.now && snapshot.tick < this.view.now.tick;
 	if(restarted){
 		this.said = 0;
@@ -301,8 +336,9 @@ GameController.prototype.take = function(snapshot){
 	}
 	//somebody came in: the link has done its work
 	if(this.net && snapshot.players.length > this.company) this.showInvite(false);
+	if(this.net) this.showPeople(snapshot);
 	this.company = snapshot.players.length;
-	this.view.take(snapshot, performance.now());
+	this.view.take(snapshot, performance.now(), span);
 	if(snapshot.stats) this.record(snapshot);
 	if(this.is_demo)
 		return this.drawPanel(snapshot);
@@ -319,11 +355,24 @@ GameController.prototype.take = function(snapshot){
 		var won = snapshot.winner === snapshot.side;
 		$('over_title').textContent = won ? 'You win!' : 'You lose';
 		$('over_text').textContent = (snapshot.winner === Sim.RED ? 'The black' : 'The red') + ' queen is dead.' +
-			(this.net ? ' A new game starts in a moment.' : '') + '\n' + this.scoreText(!won);
-		$('again').hidden = !!this.net;
+			'\n' + this.scoreText(!won);
+		$('again').disabled = false;
 		$('over').hidden = false;
 	}
+	this.showAgain(snapshot);
 	this.drawPanel(snapshot);
+};
+
+//Online the next game starts in the same room, with the same people.
+GameController.prototype.showAgain = function(snapshot){
+	var again = this.net && snapshot.over && snapshot.again, text = '';
+	if(again)
+		text = 'The next game in this room starts in ' + again.seconds + (again.seconds === 1 ? ' second' : ' seconds') +
+			(again.of > 1 ? ', or when everybody wants to play again (' + again.ready + ' of ' + again.of + ').' : '.');
+	else if(this.net && snapshot.over)
+		text = 'The next game in this room starts in a moment.';
+	$('over_next').hidden = !text;
+	if($('over_next').textContent !== text) $('over_next').textContent = text;
 };
 
 /*
@@ -555,7 +604,8 @@ GameController.prototype.findMe = function(){
 GameController.prototype.openMenu = function(){
 	var room = this.roomInLink();
 	$('menu_error').textContent = '';
-	$('join').hidden = !room;
+	//who comes with a link wants to join that game, not to start another by mistake
+	$('menu').classList.toggle('invited', !!room && this.is_demo);
 	$('resume').hidden = this.is_demo;
 	if(!this.is_demo) this.keep();
 	$('continue_quick').hidden = !this.is_demo || !this.kept('quick');
@@ -563,12 +613,16 @@ GameController.prototype.openMenu = function(){
 	$('saved').hidden = $('continue_quick').hidden && $('continue_full').hidden;
 	$('menu').hidden = false;
 	$('friends_choice').hidden = true;
+	$('last_room').hidden = !this.is_demo || !this.roomName(remember('room'));
 };
 
 //#r-ab12c is a room with two teams, #c2-ab12c one against the computer
 GameController.prototype.roomInLink = function(){
-	var name = window.location.hash.slice(1);
-	return /^(r|c[123])-[a-z0-9]{4,12}$/.test(name) ? name : null;
+	return this.roomName(window.location.hash.slice(1));
+};
+
+GameController.prototype.roomName = function(name){
+	return /^(r|c[123])-[a-z0-9]{4,12}$/.test(name || '') ? name : null;
 };
 
 GameController.prototype.newRoom = function(together){
@@ -722,11 +776,21 @@ GameController.prototype.bindPanel = function(){
 	click('friends', function(){ $('friends_choice').hidden = !$('friends_choice').hidden; });
 	click('friends_teams', function(){ game.newRoom(false); });
 	click('friends_together', function(){ game.newRoom(true); });
-	click('join', function(){ game.startOnline(game.roomInLink()); });
+	click('join', function(){ game.startOnline(game.roomInLink(), true); });
+	click('last_room', function(){ game.startOnline(game.roomName(remember('room')), true); });
+	click('not_join', function(){ game.leave(); });
+	click('waiting_play', function(){
+		$('waiting').hidden = true;
+		if(game.net) game.net.play();
+	});
+	click('waiting_reload', function(){ window.location.reload(); });
 	click('menu_experiment', function(){ game.startLocal({experiment: true}); });
 	click('menu_help', function(){ $('help').hidden = false; });
 	click('again', function(){
-		if(game.options.full) game.startFull(game.options);
+		if(game.net){
+			game.net.playAgain();
+			$('again').disabled = true;
+		} else if(game.options.full) game.startFull(game.options);
 		else game.startLocal(game.options);
 	});
 	click('over_menu', function(){ game.leave(); });
@@ -737,7 +801,7 @@ GameController.prototype.bindPanel = function(){
 		$('room_link').select();
 		var done = function(){
 			game.showInvite(false);
-			game.say('Copied. Send it to your friends. The Invite button shows the link again.');
+			game.say('Copied. Send it to your friends' + (TOUCH ? ', then come back here: they can only join while this page is on your screen.' : '. Keep this page open, in the background is fine.'));
 		};
 		if(navigator.clipboard) navigator.clipboard.writeText($('room_link').value).then(done, function(){});
 		else if(document.execCommand('copy')) done();
