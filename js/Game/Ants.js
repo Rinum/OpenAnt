@@ -118,7 +118,7 @@ function foot(pair, side, step){
 //Something to put dots on, with lines given in the ant's own directions
 function Sheet(heading, scale){
 	this.size = Math.ceil(CELL * scale * 1.25 / 2) * 2;
-	this.dots = [];
+	this.dots = new Array(this.size * this.size).fill(null);
 	this.scale = scale;
 	this.cos = Math.cos(heading * Math.PI / 8);
 	this.sin = Math.sin(heading * Math.PI / 8);
@@ -209,7 +209,7 @@ function strip(name, kind, heading){
 		}
 		if(i <= STEPS){
 			sheet.legs(i, color);
-			trunk.dots.forEach(function(dot, k){ sheet.dots[k] = dot; });
+			trunk.dots.forEach(function(dot, k){ if(dot) sheet.dots[k] = dot; });
 		} else {
 			sheet.feelers(i - STEPS - 1, color);
 		}
@@ -222,20 +222,25 @@ function strip(name, kind, heading){
  * Moving and drawing
  */
 
+//Turns an ant, or the spider, at most so many sixteenths, and counts its steps
+Ants.turn = function(ant, at, most){
+	var goal = HEADINGS[ant.dir];
+	if(ant.heading === undefined){
+		ant.heading = goal;
+		ant.walked = (ant.id || 0) * 5 % STRIDE;
+	} else {
+		var gone = Math.hypot(at[0] - ant.last[0], at[1] - ant.last[1]), left = ((goal - ant.heading) % 16 + 24) % 16 - 8;
+		if(gone < 64) ant.walked += gone;
+		ant.heading += Math.max(-most, Math.min(most, left));
+	}
+	ant.last = [at[0], at[1]];
+};
+
 //Keeps track of how an ant moves. at: where it is now, seconds: since the last
 //picture. Turns it bit by bit, counts its steps, and returns where to draw it:
 //ants do not walk on rails.
 Ants.move = function(ant, at, seconds, narrow){
-	var goal = HEADINGS[ant.dir];
-	if(ant.heading === undefined){
-		ant.heading = goal;
-		ant.walked = ant.id * 5 % STRIDE;
-	} else {
-		var gone = Math.hypot(at[0] - ant.last[0], at[1] - ant.last[1]), left = ((goal - ant.heading) % 16 + 24) % 16 - 8;
-		if(gone < 64) ant.walked += gone;
-		ant.heading += Math.max(-seconds * 34, Math.min(seconds * 34, left));		//half a turn in a quarter of a second
-	}
-	ant.last = [at[0], at[1]];
+	Ants.turn(ant, at, seconds * 34);		//half a turn in a quarter of a second
 	if(ant.kind === Sim.QUEEN) return at;
 	var aside = (ant.id * 7 % 5 - 2) * 0.9 + Math.sin(ant.walked / 21 + ant.id) * 1.7, angle = Ants.angle(ant);
 	if(narrow) aside *= 0.6;

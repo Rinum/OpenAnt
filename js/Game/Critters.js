@@ -186,50 +186,6 @@ Critters.drawHeld = function(c, what, x, y){
 	c.drawImage(what === 'rock' ? art.stone : art.young, Math.round(x) - 6, Math.round(y) - 6);
 };
 
-//Drawn at half the size and shown twice as big, so that its legs have pixels too
-Critters.drawSpider = function(c, spider, x, y, time){
-	var small = art.spider = art.spider || canvasOf(56, 56), s = small.getContext('2d');
-	s.setTransform(1, 0, 0, 1, 0, 0);
-	s.clearRect(0, 0, 56, 56);
-	s.translate(28, 28);
-	s.rotate(ANGLES[spider.dir]);
-	s.scale(0.5, 0.5);
-	s.lineCap = 'round';
-	for(var pass = 0; pass < 2; pass++){
-		s.strokeStyle = pass ? '#4a3322' : '#120a05';
-		s.lineWidth = pass ? 2 : 5;
-		for(var side = -1; side <= 1; side += 2)
-			for(var leg = 0; leg < 4; leg++){
-				var swing = spider.rest ? 0 : Math.sin(time / 70 + leg * 1.7 + side) * 4;
-				var out = -20 + leg * 14 + swing;
-				s.beginPath();
-				s.moveTo(-4 + leg * 4, 0);
-				s.lineTo(out * 0.7, side * 19);
-				s.lineTo(out * 1.35, side * 36);
-				s.stroke();
-			}
-	}
-	function blob(cx, cy, rx, ry, color){
-		s.fillStyle = color;
-		s.beginPath();
-		s.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
-		s.fill();
-	}
-	blob(-14, 0, 19, 16, '#120a05');
-	blob(-14, 0, 17, 14, '#3a281c');
-	blob(-17, -3, 10, 7, '#5c4330');
-	blob(-20, 4, 4, 3, '#8a6a4a');
-	blob(8, 0, 12, 11, '#120a05');
-	blob(8, 0, 10, 9, '#33221a');
-	s.fillStyle = '#f2e9d2';
-	s.fillRect(13, -6, 4, 4);
-	s.fillRect(13, 2, 4, 4);
-	var smooth = c.imageSmoothingEnabled;
-	c.imageSmoothingEnabled = false;
-	c.drawImage(small, Math.round(x) - 56, Math.round(y) - 56, 112, 112);
-	c.imageSmoothingEnabled = smooth;
-};
-
 /*
  * What comes from above. tick: the time in the game, with fractions
  */
