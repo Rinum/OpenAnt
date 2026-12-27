@@ -108,6 +108,40 @@ tests['a double click on food that is gone digs no entrance'] = function(){
 	assert.strictEqual(sim.entrances.length, entrances + 1);
 };
 
+tests['exit and enter lead through the closest entrance, whatever the ant carries'] = function(){
+	[0, 1].forEach(function(side){
+		['nothing', 'food', 'rock'].forEach(function(load){
+			var sim = new Sim({seed: 4});
+			sim.runEvent = function(){};
+			sim.addPlayer('me', side);
+			var me = sim.players.me.ant, entrances = sim.entrances.length;
+			me.at = sim.colonies[side].queen.at;
+			me.food = load === 'food';
+			me.holds = load === 'rock' ? 'rock' : null;
+			function outside(){ return me.at < H * W; }
+			sim.command('me', {type: 'act', through: true});
+			run(sim, 600, outside);
+			assert(outside(), 'still in the nest with ' + load);
+			run(sim, 20);
+			assert(outside(), 'went back in');
+			assert(me.food === (load === 'food') && !!me.holds === (load === 'rock'), 'lost what it carried');
+			//home from somewhere else, not into the other nest
+			me.at = sim.nearestOpen(16 * W + 32);
+			me.next = -1;
+			sim.command('me', {type: 'act', through: true});
+			run(sim, 1500, function(){ return !outside(); });
+			assert(!outside() && (me.at % W < W / 2 ? 0 : 1) === side, 'not home with ' + load);
+			//out of the other nest again
+			me.at = sim.entrances[1 - side].bottom;
+			me.next = -1;
+			sim.command('me', {type: 'act', through: true});
+			run(sim, 100, outside);
+			assert(outside(), 'stuck in the other nest');
+			assert.strictEqual(sim.entrances.length, entrances);
+		});
+	});
+};
+
 tests['digging up through the top of the nest makes a new entrance'] = function(){
 	[0, 1].forEach(function(side){
 		var sim = game({alone: true});
