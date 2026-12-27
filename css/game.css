@@ -208,6 +208,8 @@ canvas.world:focus-visible{ outline: none; }
 	font-size: 12px;
 }
 #room input{ width: 150px; }
+#room_close{ float: right; min-height: 0; margin-left: 8px; padding: 0 8px; }
+body.touch #room_close{ min-height: 36px; padding: 0 14px; }
 body.online #pause{ display: none; }
 #paused{
 	position: absolute;
