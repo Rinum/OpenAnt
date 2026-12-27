@@ -1,41 +1,183 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 	<head>
 		<meta charset="utf-8">
-		<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
 		<title>OpenAnt</title>
-		<meta name="description" content="">
-		<meta name="viewport" content="width=device-width">
+		<meta name="description" content="An open source game inspired by SimAnt. Lead an ant colony against another, alone or with others, in your browser.">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
 
+		<link rel="icon" href="favicon.ico">
 		<link rel="stylesheet" href="css/normalize.min.css">
-		<link rel="stylesheet" href="css/main.css">
+		<link rel="stylesheet" href="css/game.css">
 
-		<!-- Base -->
-		<script type="text/javascript" src="/socket.io/socket.io.js"></script>
-			
 		<!-- Modules -->
-		<script type="text/javascript" src="js/Prime/Modules/moment.min.js"></script>
-		<script type="text/javascript" src="js/Prime/Modules/Socket.js"></script>
-		<script type="text/javascript" src="js/Prime/Modules/pixi.js"></script>
-		
+		<script src="js/Prime/Modules/moment.min.js"></script>
+		<script src="js/Prime/Modules/peerjs.min.js"></script>
+
 		<!-- Libs -->
-		<script type="text/javascript" src="js/Prime/Libs/Polyfills.js"></script>
-		<script type="text/javascript" src="js/Prime/Libs/Prime.js"></script>
-		
-		<!-- Controllers -->
-		<script type="text/javascript" src="js/Prime/Controllers/PrimeController.js"></script>
-		<script type="text/javascript" src="js/Prime/Controllers/FPSController.js"></script>
-		
-		<!-- Objects -->
-		<script type="text/javascript" src="js/Prime/Objects/PrimeObject.js"></script>		
-		<script type="text/javascript" src="js/Prime/Objects/FPS.js"></script>
-		
-		<!-- Custom Lib Extensions -->
-		<script type="text/javascript" src="js/OpenAnt.js"></script>
+		<script src="js/Prime/Libs/Polyfills.js"></script>
+		<script src="js/Prime/Libs/Prime.js"></script>
+
+		<!-- Game -->
+		<script src="js/Game/Sim.js"></script>
+		<script src="js/Game/Food.js"></script>
+		<script src="js/Game/View.js"></script>
+		<script src="js/Game/Net.js"></script>
+		<script src="js/openant.js"></script>
 	</head>
-	<body onload="OpenAnt = (new Prime()).run();">
-		<div id="viewport">
-			
+	<body onload="OpenAnt = new Prime(); OpenAnt.run();">
+		<div id="loading">Loading...</div>
+		<div id="game">
+			<div id="panel">
+				<div class="pictures">
+					<button id="help_button" title="How to play"><img src="images/ui/help.png" alt="How to play"></button>
+					<button id="experiment" title="Experiment"><img src="images/ui/experiment.png" alt="Experiment"></button>
+					<button id="map" class="wide" title="See the whole yard"><img src="images/ui/map.png" alt="Whole map"></button>
+					<button id="black_nest" title="Go to the black nest"><img src="images/ui/blackNest.png" alt="Black nest"></button>
+					<button id="red_nest" title="Go to the red nest"><img src="images/ui/redNest.png" alt="Red nest"></button>
+					<button id="yellow_ant" title="Go to your yellow ant (space)"><img src="images/ui/yellowAnt.png" alt="Your yellow ant"></button>
+					<button id="spider" title="Where is the spider?"><img src="images/ui/spider.png" alt="Spider"></button>
+					<button id="black_queen" title="Go to the black queen"><img src="images/ui/blackQueen.png" alt="Black queen"></button>
+					<button id="red_queen" title="Go to the red queen"><img src="images/ui/redQueen.png" alt="Red queen"></button>
+				</div>
+				<canvas id="small_map" width="128" height="128" title="Click to look there"></canvas>
+				<div id="health_box">
+					<div class="label">Health</div>
+					<div class="bars">
+						<div><div class="bar" id="health_you"><i></i></div>Y</div>
+						<div><div class="bar" id="health_black"><i></i></div>B</div>
+						<div><div class="bar" id="health_red"><i></i></div>R</div>
+					</div>
+				</div>
+				<div id="jobs_box">
+					<div class="label">What ants do</div>
+					<canvas id="behavior" width="120" height="100" tabindex="0" aria-label="How many ants forage, dig and nurse. Use the arrow keys." title="Drag the knob: closer to a corner means more ants do that job"></canvas>
+				</div>
+				<div id="soldiers_box">
+					<label class="label" for="soldiers">New soldiers <span id="soldiers_text">20%</span></label>
+					<input id="soldiers" type="range" min="0" max="100" step="5" value="20" title="How many of the eggs become soldiers">
+				</div>
+				<table id="counts">
+					<thead><tr><td></td><th scope="col" id="side0" title="The black colony">B</th><th scope="col" id="side1" title="The red colony">R</th></tr></thead>
+					<tbody>
+						<tr><th scope="row">Workers</th><td id="workers0"></td><td id="workers1"></td></tr>
+						<tr><th scope="row">Soldiers</th><td id="fighters0"></td><td id="fighters1"></td></tr>
+						<tr><th scope="row">Young</th><td id="brood0"></td><td id="brood1"></td></tr>
+						<tr><th scope="row">Food</th><td id="food0"></td><td id="food1"></td></tr>
+						<tr><th scope="row">Queen</th><td id="queen0"></td><td id="queen1"></td></tr>
+					</tbody>
+				</table>
+			</div>
+			<div id="stage">
+				<div id="viewport"></div>
+				<div id="top">
+					<div id="you_text"></div>
+					<div id="messages" aria-live="polite"></div>
+				</div>
+				<div id="paused" hidden>Paused</div>
+				<div id="room" hidden>
+					Invite friends with this link:<br>
+					<input id="room_link" readonly aria-label="Link to this room"> <button id="copy" class="button">Copy</button>
+				</div>
+				<div id="tools" hidden>
+					<button class="button" data-tool="food">Food</button>
+					<button class="button" data-tool="black">Black ant</button>
+					<button class="button" data-tool="red">Red ant</button>
+					<button class="button" data-tool="spider">Spider</button>
+					<button class="button" data-tool="rock">Rock</button>
+					<button class="button" data-tool="clear">Clear / dig</button>
+				</div>
+				<div id="orders">
+					<button id="recruit5" class="button" title="The five closest ants follow you">Recruit 5</button>
+					<button id="recruit10" class="button" title="The ten closest ants follow you">Recruit 10</button>
+					<button id="attack" class="button" title="Send your followers into the other nest" disabled>Attack!</button>
+					<button id="release" class="button" title="Send your followers back to work" disabled>Release</button>
+					<button id="exchange" class="button" title="Change places with another ant, such as a soldier">Exchange</button>
+					<button id="dig_hole" class="button" title="Dig a new entrance to your nest, right where you are">Dig hole</button>
+					<span class="gap"></span>
+					<button id="scent" class="button" title="Show the trails to food">Scent</button>
+					<button id="music" class="button">Music</button>
+					<button id="pause" class="button" title="Pause (P)">Pause</button>
+					<button id="menu_button" class="button">Menu</button>
+				</div>
+			</div>
+		</div>
+
+		<div id="waiting" class="window" hidden>
+			<div>
+				<p id="waiting_text"></p>
+				<button id="waiting_leave" class="button">Back to the menu</button>
+			</div>
+		</div>
+
+		<div id="menu" class="window" hidden>
+			<div>
+				<h1>OpenAnt</h1>
+				<p>Raise a colony. Defeat the other queen.</p>
+				<p id="menu_error" role="alert"></p>
+				<button id="resume" class="button" hidden>Back to the game</button>
+				<button id="join" class="button" hidden>Join your friend's game</button>
+				<div class="row">
+					<button id="play" class="button">Play alone</button>
+					<select id="level" aria-label="Strength of the computer">
+						<option value="1">Easy</option>
+						<option value="2">Normal</option>
+						<option value="3">Hard</option>
+					</select>
+				</div>
+				<hr>
+				<div class="row"><label for="name">Your name</label> <input id="name" maxlength="16" autocomplete="off"></div>
+				<button id="quick" class="button">Quick match online</button>
+				<button id="friends" class="button">Play with friends</button>
+				<div id="friends_choice" class="row" hidden>
+					<button id="friends_teams" class="button">Black against red</button>
+					<button id="friends_together" class="button">All against the computer</button>
+				</div>
+				<p class="small">Online, players' browsers connect to each other directly, so other players could find out your IP address.</p>
+				<hr>
+				<div class="row">
+					<button id="menu_experiment" class="button">Experiment</button>
+					<button id="menu_help" class="button">How to play</button>
+				</div>
+				<p class="small"><a href="https://github.com/Rinum/OpenAnt">Open source</a>, inspired by SimAnt.</p>
+			</div>
+		</div>
+
+		<div id="over" class="window" hidden>
+			<div>
+				<h2 id="over_title"></h2>
+				<p id="over_text"></p>
+				<button id="again" class="button">Play again</button>
+				<button id="over_menu" class="button">Menu</button>
+			</div>
+		</div>
+
+		<div id="help" class="window" hidden>
+			<div>
+				<h2>How to play</h2>
+				<p>You are the <b>yellow ant</b>. Your colony gathers food, digs and raises young by itself. You decide what it works on, and you lead it into battle. <b>Win by killing the other queen.</b></p>
+				<ul>
+					<li><b>Click</b> to walk there.</li>
+					<li><b>Double-click food</b> (little green balls) to pick it up. Double-click in your nest to put it down.</li>
+					<li><b>Double-click an entrance</b> to go in or out.</li>
+					<li><b>Double-click dirt</b> in a nest to dig a tunnel. Double-click the grass at the top of the nest to dig a new way out. Outside, <b>Dig hole</b> makes a new entrance where you stand.</li>
+					<li><b>Hungry?</b> Double-click food to eat it.</li>
+				</ul>
+				<p><b>Your colony</b></p>
+				<ul>
+					<li>Drag the knob in the triangle to choose how many ants <b>forage</b>, <b>dig</b> and <b>nurse</b>. Food becomes eggs, nurses make them grow faster, and a bigger nest has room for more ants.</li>
+					<li>The slider sets how many eggs become <b>soldiers</b>. They fight much better.</li>
+				</ul>
+				<p><b>War</b></p>
+				<ul>
+					<li><b>Recruit</b> ants to follow you, then press <b>Attack!</b> to send them into the other nest, or lead them there yourself. <b>Release</b> sends them back to work.</li>
+					<li><b>Exchange</b> lets you become another ant, such as a soldier.</li>
+					<li>Hungry colonies fight badly. Watch out for the spider. If you die, you come back.</li>
+				</ul>
+				<p class="with_mouse"><b>Camera:</b> drag, use the arrow keys or the edge of the screen. The wheel zooms. Space goes back to your ant.</p>
+				<p class="with_touch"><b>Camera:</b> drag with one finger, pinch to zoom. The button with the yellow head goes back to your ant. Swipe the row of buttons at the edge for more.</p>
+				<button id="help_close" class="button">Close</button>
+			</div>
 		</div>
 	</body>
 </html>
