@@ -32,8 +32,16 @@ var CELLS = LAYER * 2;
 var TILE = 32;				//pixels
 var TPS = 20;				//ticks per second
 
-//terrain on the surface: 0-5 ground, 6-8 plants, 9-14 rocks
-var GROUNDS = 6, PLANTS = 3, ROCKS = 6, FIRST_ROCK = GROUNDS + PLANTS;
+//terrain on the surface: 0-5 ground, 6-8 plants, 9-14 rocks, 15 a part of a
+//boulder, and from 16 on more that grows or lies there and is in nobody's way
+var GROUNDS = 6, PLANTS = 3, ROCKS = 6, FIRST_ROCK = GROUNDS + PLANTS, BOULDER = FIRST_ROCK + ROCKS;
+var TUFT = 16, FERN = 17, LEAVES = 18, TWIG = 19, PEBBLES = 20, BARE = 21;
+//what grows where it is green, and what lies about where it is not
+var GREEN = [6, 6, 7, 7, 8, TUFT, TUFT, TUFT, TUFT, FERN, FERN, LEAVES, LEAVES, LEAVES, PEBBLES];
+var BROWN = [7, 8, TUFT, LEAVES, TWIG, TWIG, PEBBLES, PEBBLES, PEBBLES, PEBBLES, BARE];
+//Boulders cover several tiles. Nobody can lift or cross them.
+var BOULDERS = [['##', '##'], ['##', '##'], ['###', '###'], ['.##', '###', '##.'], ['.##.', '####', '.###'],
+	['##..', '####', '..##'], ['##.', '###', '.##'], ['.##', '###', '###']];
 //terrain underground
 var DIRT = 0, TUNNEL = 1;
 
@@ -50,6 +58,9 @@ var SPEED = {player: 7, queen: 3, ant: 4};
 var HP = [10, 22, 300, 12], PLAYER_BONUS_HP = 12;
 var DAMAGE = [2, 5, 3, 1], PLAYER_BONUS_DAMAGE = 1;
 
+var FULL = 4;				//pieces of food on one tile
+var GRIP = 0.1, GRIP_DAMAGE = 8;	//how often a bite is a lucky one, and how much worse it is
+var CROWD = 70;				//a computer's nest with so many ants attacks
 var MAX_ANTS = 100;			//per colony
 var MAX_BROOD = 20;
 var MAX_ENTRANCES = 4;
@@ -58,6 +69,7 @@ var GROW_TICKS = 1000;		//egg to ant, a little faster or slower depending on the
 var PLAYER_DIG_TICKS = 8;
 var HUNGRY = 50;			//below this the yellow ant eats food instead of lifting it
 var MEAL = 40;
+var MARK = 30, MOST_MARK = 80;	//below this another ant feeds the yellow ant. The player can move it
 var STARVING = 25;			//eats what it carries, or lets others feed it
 var GATE_WORK = 400;		//to clear a rock from an entrance, for one ant
 var CALL_TICKS = 25 * TPS;	//how long ants answer their captain
@@ -85,7 +97,7 @@ function Sim(options){
 	this.paused = false;
 
 	this.terrain = new Uint8Array(CELLS);
-	this.food = new Uint8Array(CELLS);
+	this.food = new Uint8Array(CELLS);			//pieces on every tile, up to FULL
 	this.link = new Int32Array(CELLS).fill(-1);	//the other end of an entrance
 	this.entrances = [];						//{side, top, bottom}
 	this.surface_food = 0;
@@ -154,6 +166,9 @@ function inside(x, y){ return x >= 0 && x < W && y >= 0 && y < H * 2; }
 //whose nest an underground tile is in
 function nestOf(i){ return xOf(i) < W / 2 ? BLACK : RED; }
 
+//for terrain on the surface
+function isRock(terrain){ return terrain >= FIRST_ROCK && terrain <= BOULDER; }
+
 //tiles apart, or a large number when one is underground and the other is not
 function apart(a, b){
 	if(under(a) !== under(b))
@@ -163,12 +178,12 @@ function apart(a, b){
 
 Sim.prototype.passable = function(i){
 	//a rock on an entrance only slows ants down, see walkTo
-	return under(i) ? this.terrain[i] === TUNNEL : this.terrain[i] < FIRST_ROCK || this.link[i] >= 0;
+	return under(i) ? this.terrain[i] === TUNNEL : !isRock(this.terrain[i]) || this.link[i] >= 0;
 };
 
 //an entrance with a rock on it
 Sim.prototype.blocked = function(i){
-	return i < LAYER && this.terrain[i] >= FIRST_ROCK && this.link[i] >= 0;
+	return i < LAYER && isRock(this.terrain[i]) && this.link[i] >= 0;
 };
 
 //Ants at work on a rock that closes an entrance. The more of them, the faster.
@@ -179,7 +194,7 @@ Sim.prototype.clearGate = function(top, work){
 		e.work = (e.work || 0) + work;
 		if(e.work < GATE_WORK) return;
 		e.work = 0;
-		this.terrain[top] = this.pick(GROUNDS);
+		this.bare(top);
 		this.version.map++;
 		this.say(e.side, 'Your ants cleared the rock from the entrance.');
 		return;
@@ -217,12 +232,85 @@ Sim.prototype.step = function(i, d, dig){
  */
 
 Sim.prototype.makeSurface = function(){
-	for(var i = 0; i < LAYER; i++){
-		if(this.random() < (this.house ? 0.06 : 2 / 11))
-			this.terrain[i] = GROUNDS + this.pick(PLANTS + ROCKS);
-		else
-			this.terrain[i] = this.pick(GROUNDS);
+	var waves = [], sim = this, i;
+	for(i = 0; i < 5; i++) waves.push([(this.random() - 0.5) * 0.9, (this.random() - 0.5) * 0.9, this.random() * 7]);
+	//green and bare ground in large patches
+	function green(i){
+		return waves.reduce(function(sum, wave){ return sum + Math.sin(xOf(i) * wave[0] + yOf(i) * wave[1] + wave[2]); }, 0) > 0.2;
 	}
+	//what is larger than a tile needs some room
+	function crowded(i){
+		for(var dy = -2; dy <= 0; dy++)
+			for(var dx = -2; dx <= 2; dx++)
+				if(inside(xOf(i) + dx, yOf(i) + dy) && [TUFT, FERN, TWIG, BARE].indexOf(sim.terrain[i + dy * W + dx]) >= 0) return true;
+		return false;
+	}
+	if(!this.house) this.layBoulders();
+	for(i = 0; i < LAYER; i++){
+		if(this.terrain[i] === BOULDER) continue;
+		var lush = green(i), luck = this.random();
+		this.terrain[i] = lush ? [0, 0, 0, 2][this.pick(4)] : [3, 5, 3, 5, 1, 4][this.pick(6)];
+		if(this.house){
+			if(luck < 0.06) this.terrain[i] = GROUNDS + this.pick(PLANTS + ROCKS);
+		} else if(luck < 0.075){
+			//ants can walk all around a boulder
+			var beside = false;
+			this.neighborTiles(i, function(tile){ if(sim.terrain[tile] === BOULDER) beside = true; });
+			if(!beside) this.terrain[i] = FIRST_ROCK + this.pick(ROCKS);
+		} else if(luck < (lush ? 0.21 : 0.17)){
+			var kinds = lush ? GREEN : BROWN, kind = kinds[this.pick(kinds.length)];
+			if(kind < TUFT || kind === LEAVES || kind === PEBBLES || !crowded(i)) this.terrain[i] = kind;
+		}
+	}
+};
+
+//The same boulders in both halves, turned around, so that nobody is lucky.
+Sim.prototype.layBoulders = function(){
+	var sim = this;
+	function fits(tile){
+		var x = xOf(tile), y = yOf(tile);
+		if(x < 1 || x > W / 2 - 2 || y < 1 || y > H - 2) return false;
+		//not where the nests will be, see the constructor
+		if(x > 6 && x < 22 && Math.abs(y - H / 2) < 6) return false;
+		for(var dy = -2; dy <= 2; dy++)
+			for(var dx = -2; dx <= 2; dx++)
+				if(inside(x + dx, y + dy) && sim.terrain[tile + dy * W + dx] === BOULDER) return false;
+		return true;
+	}
+	for(var tries = 0, laid = 0; tries < 80 && laid < 5; tries++){
+		var tiles = this.boulderAt(1 + this.pick(W / 2 - 3), 1 + this.pick(H - 3));
+		if(!tiles.every(fits)) continue;
+		tiles.forEach(function(tile){
+			sim.terrain[tile] = sim.terrain[tile + W - 1 - 2 * xOf(tile)] = BOULDER;
+		});
+		laid++;
+	}
+};
+
+//the tiles of a new boulder with its corner at x, y
+Sim.prototype.boulderAt = function(x, y){
+	var rows = BOULDERS[this.pick(BOULDERS.length)], flip = this.random() < 0.5, tiles = [];
+	rows.forEach(function(row, dy){
+		for(var dx = 0; dx < row.length; dx++)
+			if(row[flip ? row.length - 1 - dx : dx] === '#') tiles.push((y + dy) * W + x + dx);
+	});
+	return tiles;
+};
+
+//Leaves nothing but ground on a surface tile. A boulder goes as a whole.
+Sim.prototype.bare = function(i){
+	var tiles = [i], terrain = this.terrain, sim = this;
+	function more(tile){ if(terrain[tile] === BOULDER && tiles.indexOf(tile) < 0) tiles.push(tile); }
+	if(terrain[i] === BOULDER)
+		for(var k = 0; k < tiles.length; k++) this.neighborTiles(tiles[k], more);
+	tiles.forEach(function(tile){
+		//the same kind as around it
+		var kind = -1, count = 0;
+		sim.neighborTiles(tile, function(n){
+			if(terrain[n] < GROUNDS && sim.pick(++count) === 0) kind = terrain[n];
+		});
+		terrain[tile] = kind < 0 ? sim.pick(GROUNDS) : kind === 4 ? 3 : kind === 2 ? 0 : kind;
+	});
 };
 
 //Makes sure that every open tile can be reached: a ring of rocks is a trap, and
@@ -238,7 +326,7 @@ Sim.prototype.openPockets = function(from){
 		for(d = 0; d < 4; d++){
 			n = (yOf(i) + DY[d]) * W + xOf(i) + DX[d];
 			if(inside(xOf(i) + DX[d], yOf(i) + DY[d]) && n < LAYER && !this.passable(n))
-				this.terrain[n] = this.pick(GROUNDS);
+				this.bare(n);
 		}
 	}
 };
@@ -273,6 +361,7 @@ Sim.prototype.newColony = function(side){
 		egg: 40,
 		raided: 0,
 		starved: 0,
+		threat: 0,				//ants lately killed by the others, see planCaste
 		stats: {eaten: 0, killed: 0, expired: 0, won: 0, laid: 0, hatched: 0, gathered: 0, health: 0, seconds: 0},
 		queen: null				//none: the colony is dead, or was never there
 	};
@@ -304,7 +393,9 @@ Sim.prototype.makeColony = function(side, x, y, ants){
 	var shelves = this.shelves(colony, true);
 	for(i = ants; i > 10; i--){
 		if(shelves.length){
-			this.putFood(shelves.splice(this.pick(shelves.length), 1)[0]);
+			//on heaps, as the ants do it
+			this.putFood(shelves[0]);
+			if(this.food[shelves[0]] >= FULL) shelves.shift();
 			continue;
 		}
 		var n = middle;
@@ -316,7 +407,7 @@ Sim.prototype.makeColony = function(side, x, y, ants){
 Sim.prototype.clearGround = function(x, y){
 	for(var dy = -3; dy <= 3; dy++)
 		for(var dx = -3; dx <= 3; dx++)
-			this.terrain[(y + dy) * W + x + dx] = this.pick(GROUNDS);
+			this.bare((y + dy) * W + x + dx);
 };
 
 //A shaft down to a chamber with some food. Returns the middle of the chamber.
@@ -345,7 +436,7 @@ Sim.prototype.digNest = function(side, top){
 	tiles.forEach(function(tile){ sim.carve(tile); });
 	this.colonies[side].rooms.push({kind: 'first', at: middle, tiles: tiles.concat(middle), done: true});
 	this.addEntrance(side, top);
-	store.forEach(function(tile){ sim.putFood(tile); });
+	store.forEach(function(tile, i){ sim.putFood(store[i >> 2]); });
 	return middle;
 };
 
@@ -363,7 +454,7 @@ Sim.prototype.foundNest = function(player){
 	if(x % (W / 2) < 6 || x % (W / 2) > W / 2 - 7 || nestOf(LAYER + here) !== side || y < 1 || y > H - 2 ||
 			this.link[here] >= 0 || this.pitAt(here) || this.entrances.some(function(e){ return apart(e.top, here) <= 2; }))
 		return this.tell(player.id, 'This is no good place for a nest. Try closer to the middle of the ' + (side ? 'right' : 'left') + ' half.');
-	this.takeFood(here);
+	this.clearFood(here);
 	queen.at = this.digNest(side, here);
 	queen.next = -1;
 	queen.path = null;
@@ -394,7 +485,7 @@ Sim.prototype.carve = function(i){
 };
 
 Sim.prototype.addEntrance = function(side, top){
-	if(this.terrain[top] >= FIRST_ROCK) this.terrain[top] = this.pick(GROUNDS);
+	this.bare(top);
 	var bottom = H * W + this.columnFor(side, xOf(top));
 	this.carve(bottom);
 	this.link[top] = bottom;
@@ -463,6 +554,7 @@ Sim.prototype.addPlayer = function(id, side, name){
 		follow_from: -1,
 		show_scent: false,
 		alarm: false,		//leaves alarm scent wherever it goes
+		mark: MARK,
 		look: null,			//an ant to tell about
 		messages: []
 	};
@@ -554,10 +646,11 @@ Sim.prototype.sayAll = function(text){
  * Food
  */
 
+//One piece more on a tile. Returns whether there was room for it.
 Sim.prototype.putFood = function(i){
-	if(this.food[i] || !this.passable(i))
+	if(this.food[i] >= FULL || !this.passable(i))
 		return false;
-	this.food[i] = 1;
+	this.food[i]++;
 	if(under(i)){
 		this.colonies[nestOf(i)].stored++;
 		this.colonies[nestOf(i)].restock = true;
@@ -571,7 +664,7 @@ Sim.prototype.putFood = function(i){
 Sim.prototype.takeFood = function(i){
 	if(!this.food[i])
 		return false;
-	this.food[i] = 0;
+	this.food[i]--;
 	if(under(i)){
 		this.colonies[nestOf(i)].stored--;
 		this.colonies[nestOf(i)].restock = true;
@@ -582,11 +675,15 @@ Sim.prototype.takeFood = function(i){
 	return true;
 };
 
+Sim.prototype.clearFood = function(i){
+	while(this.takeFood(i));
+};
+
 //Food comes in piles, one on each side of the map so that nobody is lucky.
 Sim.prototype.growFood = function(){
 	var x = 4 + this.pick(W / 2 - 6), y = 4 + this.pick(H - 8);
 	for(var n = 0; n < 22; n++){
-		var fx = this.normal(x, 2.2), fy = this.normal(y, 2.2);
+		var fx = this.normal(x, 1.3), fy = this.normal(y, 1.3);
 		if(fx < 1 || fx >= W / 2 || fy < 1 || fy >= H - 1)
 			continue;
 		var left = fy * W + fx, right = fy * W + W - 1 - fx;
@@ -919,6 +1016,10 @@ Sim.prototype.fight = function(){
 			continue;
 		var damage = DAMAGE[ant.kind] + (ant.player !== null ? PLAYER_BONUS_DAMAGE : 0);
 		damage *= 0.5 + this.colonies[ant.side].health / 200;	//hungry ants fight badly
+		//Luck, as in SimAnt: a worker beats a soldier one time out of five. The
+		//average stays what it was. Not for bugs, queens and yellow ants
+		if(!prey && foe.kind !== QUEEN && foe.player === null)
+			damage *= this.random() < GRIP ? GRIP_DAMAGE : (1 - GRIP * GRIP_DAMAGE) / (1 - GRIP);
 		var before = foe.hp;
 		foe.hp -= damage * (0.5 + this.random());
 		if(prey) prey.hurt = this.now;
@@ -927,6 +1028,7 @@ Sim.prototype.fight = function(){
 			if(before > 0 && !prey){
 				foe.by = 'killed';
 				this.colonies[ant.side].stats.won++;
+				this.colonies[foe.side].threat++;
 			}
 		}
 	}
@@ -1016,6 +1118,8 @@ Sim.prototype.runAnt = function(ant){
 		return this.runRecruit(ant);
 	if(ant.called)
 		return this.runCalled(ant, colony);
+	if(ant.feeds && this.runFeeder(ant))
+		return;
 	//strayed into the other nest, or anywhere it can not get home from
 	if(colony.home[ant.at] < 0){
 		this.wander(ant);
@@ -1038,19 +1142,20 @@ Sim.prototype.runAnt = function(ant){
 	this.runForager(ant, colony);
 };
 
-Sim.prototype.runForager = function(ant, colony){
+//Also for soldiers that go along, and leave the food to the others
+Sim.prototype.runForager = function(ant, colony, patrol){
 	var here = ant.at, sim = this;
 	if(under(here)){
 		if(!this.descend(ant, colony.exit))
 			this.wander(ant);
 		return;
 	}
-	if(this.food[here]){
+	if(this.food[here] && !patrol){
 		this.takeFood(here);
 		ant.food = true;
 		return;
 	}
-	var d, n = this.towardsFood(here);
+	var d, n = patrol ? -1 : this.towardsFood(here);
 	if(n >= 0){
 		this.walkTo(ant, n);
 		return;
@@ -1072,7 +1177,7 @@ Sim.prototype.runForager = function(ant, colony){
 		}
 		//The trail ends here, and there is no food. Rub it out, or everybody
 		//would crowd around an empty place until the scent is gone, and move on.
-		if(colony.trail[here] >= 6){
+		if(colony.trail[here] >= 6 && !patrol){
 			this.neighborTiles(here, function(tile){ colony.trail[tile] *= 0.6; });
 			ant.heading = ant.dir;
 		}
@@ -1093,7 +1198,7 @@ Sim.prototype.neighborTiles = function(tile, each){
 Sim.prototype.towardsFood = function(from){
 	var food = this.food, n;
 	if(this.piecesNear(from, 4)){
-		n = this.seek(from, 7, function(tile){ return food[tile] === 1; });
+		n = this.seek(from, 7, function(tile){ return food[tile] > 0; });
 		if(n >= 0)
 			return n;
 	}
@@ -1213,9 +1318,15 @@ Sim.prototype.runCalled = function(ant, colony){
 		this.wander(ant);
 };
 
-//Half of the soldiers guard the queen, the others the entrance.
+//Soldiers do much the same as workers, but no nursing. See postSoldiers
 Sim.prototype.runSoldier = function(ant, colony){
-	if(ant.guard){
+	if(ant.patrol && !colony.shelter){
+		//when the nest is short of food, they carry some too
+		if(under(ant.at) || !this.charge(ant, 4))
+			this.runForager(ant, colony, colony.stored >= 6);
+		return;
+	}
+	if(ant.guard || ant.patrol){
 		if(colony.home[ant.at] > 6)
 			this.descend(ant, colony.home);
 		else if(this.random() < 0.5)
@@ -1276,8 +1387,8 @@ Sim.prototype.runPlayer = function(ant){
 	if(ant.food && ant.energy < STARVING)
 		this.eat(ant, 'You were very hungry, and ate the food you carried.');
 	//a hungry ant is fed by the others
-	if(ant.energy < STARVING && this.now % TPS === 0)
-		this.beFed(ant, 'You were hungry. Another ant fed you.');
+	if(ant.energy < this.players[ant.player].mark && this.now % TPS === 0 && !this.beFed(ant, 'You were hungry. Another ant fed you.'))
+		this.callFeeder(ant);
 
 	if(ant.kind === QUEEN && ant.next < 0 && ant.at !== ant.was){
 		ant.was = ant.at;
@@ -1375,6 +1486,42 @@ Sim.prototype.beFed = function(ant, text){
 	return true;
 };
 
+//No ant next to the hungry yellow one: the closest that is free comes to it.
+Sim.prototype.callFeeder = function(hungry){
+	var side = hungry.side, best = null, least = 15;
+	if(!this.colonies[side].stored && this.colonies[side].health < 30) return;		//nobody has anything
+	for(var i = 0; i < this.ants.length; i++){
+		var ant = this.ants[i], far = apart(ant.at, hungry.at);
+		if(ant.side !== side) continue;
+		if(ant.feeds === hungry.player) return;		//on its way
+		if(ant.player !== null || ant.kind > SOLDIER || ant.leader !== null || ant.raiding || ant.called || ant.fighting || ant.food || ant.egg || ant.corpse) continue;
+		if(far < least){
+			least = far;
+			best = ant;
+		}
+	}
+	if(!best) return;
+	best.feeds = hungry.player;
+	best.feeds_until = this.now + 20 * TPS;
+	best.path = null;
+	best.target = -1;
+};
+
+//Returns false when there is nobody to feed any more.
+Sim.prototype.runFeeder = function(ant){
+	var player = this.players[ant.feeds], hungry = player && player.ant, path = null;
+	if(hungry && hungry.energy < player.mark && this.now < ant.feeds_until){
+		if(apart(ant.at, hungry.at) <= 1) return true;		//see runPlayer
+		path = this.findPath(ant.at, hungry.at);
+	}
+	if(!path || !path.length || !this.passable(path[0])){
+		ant.feeds = null;
+		return false;
+	}
+	this.walkTo(ant, path[0]);
+	return true;
+};
+
 //The Eat button, and a double click on the yellow ant itself
 Sim.prototype.eatSomething = function(ant){
 	if(ant.energy >= 97)
@@ -1412,7 +1559,8 @@ Sim.prototype.runTask = function(ant){
 			}
 	} else if(task.what === 'lift' && apart(ant.at, tile) <= 1 && LIFT[this.terrain[tile]] !== undefined){
 		var left = LIFT[this.terrain[tile]];
-		this.terrain[tile] = left < 0 ? this.pick(GROUNDS) : left;
+		if(left < 0) this.bare(tile);
+		else this.terrain[tile] = left;
 		ant.holds = 'rock';
 		this.fields_stale = true;
 		this.version.map++;
@@ -1452,7 +1600,7 @@ Sim.prototype.stepAside = function(tile){
 Sim.prototype.rockPlace = function(ant, tile){
 	var sim = this, best = -1, least = Infinity;
 	function free(n){
-		if(sim.food[n] || sim.terrain[n] >= FIRST_ROCK || sim.pitAt(n)) return false;
+		if(sim.food[n] || isRock(sim.terrain[n]) || sim.pitAt(n)) return false;
 		if(sim.link[n] >= 0) return n === tile;		//ants can still get through there
 		return (n !== ant.at || sim.stepAside(n) >= 0) && !sim.ants.some(function(a){ return a !== ant && (a.at === n || a.next === n); });
 	}
@@ -1483,11 +1631,11 @@ Sim.prototype.act = function(ant){
 		this.takeFood(here);
 		ant.food = true;
 		this.tell(ant.player, 'You picked up food. Double-click in your nest to put it down, or press Eat.');
-	} else if(this.food[here]){
-		this.tell(ant.player, 'There is already food here.');
 	} else if(ant.food && under(here)){
-		this.putFood(here);
-		ant.food = false;
+		if(this.putFood(here)) ant.food = false;
+		else this.tell(ant.player, 'There is no more room for food here.');
+	} else if(this.food[here]){
+		this.tell(ant.player, ant.food ? 'You can only carry one piece of food.' : 'You carry something else already.');
 	} else if(ant.holds && ant.holds !== 'rock' && under(here) && nestOf(here) === ant.side){
 		this.drop(ant);
 	} else if(ant.holds === 'rock' && under(here)){
@@ -1515,7 +1663,7 @@ Sim.prototype.breakThrough = function(ant, bottom){
 			var top = row * W + x + dx;
 			if(row < 1 || row > H - 2 || !this.passable(top) || this.entrances.some(function(e){ return apart(e.top, top) <= 2; }))
 				continue;
-			this.takeFood(top);
+			this.clearFood(top);
 			this.addEntrance(side, top);
 			this.tell(ant.player, 'You broke through! A new entrance.');
 			return true;
@@ -1537,7 +1685,7 @@ Sim.prototype.digEntrance = function(ant){
 	else if(this.link[bottom] >= 0)
 		this.tell(ant.player, 'There is already a way in right below here. Try more to the left or right.');
 	else {
-		this.takeFood(here);
+		this.clearFood(here);
 		this.addEntrance(side, here);
 		this.tell(ant.player, 'A new entrance! Your diggers will join it to the nest.');
 	}
@@ -1571,7 +1719,9 @@ Sim.prototype.runColony = function(colony){
 	if(colony.hunger >= 1){
 		colony.hunger -= 1;
 		if(this.eatStored(side)){
-			colony.health = Math.min(100, colony.health + 2);
+			//how well they are fed depends on what is in store for each of them
+			var fed = 45 + 55 * Math.min(1, 3 * (colony.stored + 1) / (ants + 1));
+			colony.health += Math.max(-2, Math.min(2, fed - colony.health));
 		} else {
 			colony.health = Math.max(0, colony.health - 3);
 			if(this.now - colony.starved > 30 * TPS || !colony.starved){
@@ -1586,7 +1736,7 @@ Sim.prototype.runColony = function(colony){
 	//eggs
 	var computer = !this.playersOf(side).length;
 	var rate = computer ? this.level : 1;
-	colony.egg += rate;
+	colony.egg += rate * (1 + 0.5 * Math.min(1, colony.stored / (ants + 1)));		//a queen that is fed well lays more
 	if(colony.egg >= EGG_TICKS && colony.stored > 2 + ants / 8 && colony.health > 25 && colony.brood.length < MAX_BROOD && ants + colony.brood.length < Math.min(MAX_ANTS, colony.tunnels)){
 		colony.egg = 0;
 		this.eatStored(side);
@@ -1609,7 +1759,7 @@ Sim.prototype.runColony = function(colony){
 	for(i = 0; i < this.ants.length; i++)
 		if(this.ants[i].side === side && this.ants[i].job === 'nurse' && this.ants[i].kind === WORKER && this.ants[i].player === null)
 			nurses++;
-	var growth = 0.6 + Math.min(1.4, colony.brood.length ? nurses / colony.brood.length : 0);
+	var growth = 0.6 + Math.min(1.4, colony.brood.length ? 2 * nurses / colony.brood.length : 0);
 	for(i = colony.brood.length - 1; i >= 0; i--){
 		var egg = colony.brood[i];
 		egg.age += growth;
@@ -1633,7 +1783,9 @@ Sim.prototype.runColony = function(colony){
 			colony.alarm[i] = colony.alarm[i] < 1 ? 0 : colony.alarm[i] * 0.99;
 		}
 		this.runRooms(colony);
+		colony.threat *= 0.985;
 		this.assignJobs(colony);
+		this.postSoldiers(colony);
 		colony.stats.health += colony.health;
 		colony.stats.seconds++;
 		if(colony.call && this.now > colony.call.until) colony.call = null;
@@ -1688,6 +1840,15 @@ Sim.prototype.assignJobs = function(colony){
 		dig: Math.round(total * colony.behavior.dig / 100),
 		nurse: Math.round(total * colony.behavior.nurse / 100)
 	};
+	//Nobody waits for work: those the young and the tunnels do not need look for
+	//food. Unless almost everybody is called inside, that is for their safety, or
+	//a player has set the triangle by hand: then it is as the player says.
+	colony.shelter = colony.behavior.forage < 10;
+	if(!colony.shelter && colony.auto_jobs){
+		want.nurse = Math.min(want.nurse, Math.ceil(0.7 * colony.brood.length) + 1);
+		if(colony.dug && this.now - colony.dug < 10 * TPS)
+			want.dig = Math.min(want.dig, 1 + jobs.dig.filter(function(ant){ return ant.target >= 0; }).length);
+	}
 	want.forage = Math.max(0, total - want.dig - want.nurse);
 	var spare = [], job;
 	//the lists go from old to young
@@ -1706,6 +1867,19 @@ Sim.prototype.assignJobs = function(colony){
 };
 
 //What the colony needs right now. Also what the Auto buttons use.
+//Some soldiers stay with the queen, some at the entrances, the others go out
+//with the workers. The youngest have the safest place.
+Sim.prototype.postSoldiers = function(colony){
+	var side = colony.side, soldiers = this.ants.filter(function(ant){
+		return ant.side === side && ant.kind === SOLDIER && ant.player === null && ant.leader === null && !ant.raiding;
+	});
+	var queen = Math.min(4, Math.ceil(soldiers.length / 5)), gates = 2 * this.entrances.filter(function(e){ return e.side === side; }).length;
+	soldiers.reverse().forEach(function(ant, i){
+		ant.guard = i < queen;
+		ant.patrol = i >= queen + gates;
+	});
+};
+
 Sim.prototype.planJobs = function(colony){
 	if(colony.stored < 6)
 		colony.behavior = {forage: 80, dig: 5, nurse: 15};
@@ -1716,7 +1890,8 @@ Sim.prototype.planJobs = function(colony){
 };
 
 Sim.prototype.planCaste = function(colony){
-	var soldiers = this.count(colony.side) < 16 ? 15 : 45;
+	//as real ants do: few soldiers in peace, more of them once others kill theirs
+	var soldiers = this.count(colony.side) < 16 ? 15 : Math.round(20 + Math.min(20, 4 * colony.threat));
 	colony.caste = {worker: 100 - soldiers, soldier: soldiers, breeder: 0};
 };
 
@@ -1743,16 +1918,17 @@ Sim.prototype.think = function(colony){
 		});
 		return;
 	}
-	var need = Math.round(16 / this.level);
-	//with a safe lead it is an all-out attack, workers and all
-	var ants = this.count(side), lead = ants >= 30 && ants > this.count(1 - side) * Math.max(1.15, 1.5 / this.level - this.now / TPS / 3000) + 6;
+	var need = Math.round(7 / this.level);
+	//With a safe lead it is an all-out attack, workers and all. Also when the nest
+	//is full: or two of the same size would look at each other for ever
+	var ants = this.count(side), lead = ants >= Math.max(35, CROWD - this.now / TPS / 30) || ants >= 30 && ants > this.count(1 - side) * Math.max(1.15, 1.5 / this.level - this.now / TPS / 1800) + 6;
 	if((soldiers < need && !lead) || this.now < FIRST_RAID / this.level || (colony.raided && this.now - colony.raided < RAID_TICKS / this.level))
 		return;
 	colony.raided = this.now;
 	var sent = 0;
 	this.ants.forEach(function(ant){
 		if(ant.side !== side || ant.player !== null || ant.id === colony.captain) return;
-		if(ant.kind === SOLDIER ? sent < soldiers - 3 : lead && ant.kind === WORKER && !ant.food && this.random() < 0.6){
+		if(ant.kind === SOLDIER ? sent < soldiers - 3 : ant.kind === WORKER && !ant.food && (lead || ant.job === 'forage') && this.random() < (lead ? 0.8 : 0.3)){
 			ant.called = false;
 			ant.raiding = true;
 			sent++;
@@ -1853,6 +2029,9 @@ Sim.prototype.command = function(id, command){
 		if(ant && player.alarm && !under(ant.at))
 			this.dropAlarm(colony, ant.at);
 		break;
+	case 'mark':	//when others should feed the yellow ant
+		player.mark = Math.max(0, Math.min(MOST_MARK, Math.round(Number(command.at)) || 0));
+		break;
 	case 'look':	//an ant to tell about, or nothing
 		player.look = Number(command.id) || null;
 		break;
@@ -1952,6 +2131,8 @@ Sim.prototype.startTask = function(ant, tile, id){
 		return go('drop', tile, true);
 	if(!under(tile) && !this.blocked(tile) && LIFT[this.terrain[tile]] !== undefined && !ant.food && !ant.holds)
 		return go('lift', tile, true);
+	if(!under(tile) && !this.blocked(tile) && isRock(this.terrain[tile]) && LIFT[this.terrain[tile]] === undefined)
+		this.tell(ant.player, this.terrain[tile] === BOULDER ? 'Nobody can move a boulder. Walk around it.' : 'This rock is too heavy. You can lift the small round ones.');
 	var self = id === ant.id || tile === start, meal = self && ant.food && ant.energy < HUNGRY;
 	if(this.link[tile] >= 0 || this.food[tile] && !meal)
 		return false;
@@ -2097,7 +2278,7 @@ Sim.prototype.place = function(what, tile){
 		break;
 	case 'fill':
 		if(under(tile) && this.terrain[tile] === TUNNEL && this.link[tile] < 0 && !this.ants.some(function(ant){ return ant.at === tile || ant.next === tile; })){
-			this.takeFood(tile);
+			this.clearFood(tile);
 			this.terrain[tile] = DIRT;
 			this.colonies[nestOf(tile)].tunnels--;
 			this.colonies.forEach(function(colony){
@@ -2124,17 +2305,30 @@ Sim.prototype.place = function(what, tile){
 		break;
 	case 'rock':
 		if(!under(tile) && this.link[tile] < 0 && this.passable(tile) && this.first[tile] < 0 && !this.pitAt(tile)){
-			this.takeFood(tile);
+			this.clearFood(tile);
 			this.terrain[tile] = FIRST_ROCK + this.pick(ROCKS);
 			this.fields_stale = true;
 			this.version.map++;
 		}
 		break;
+	case 'boulder':
+		if(under(tile)) break;
+		var sim = this, tiles = this.boulderAt(Math.min(xOf(tile), W - 4), Math.min(yOf(tile), H - 3));
+		if(tiles.some(function(n){
+			return !sim.passable(n) || sim.link[n] >= 0 || sim.pitAt(n) || sim.ants.some(function(ant){ return ant.at === n || ant.next === n; });
+		})) break;
+		tiles.forEach(function(n){
+			sim.clearFood(n);
+			sim.terrain[n] = BOULDER;
+		});
+		this.fields_stale = true;
+		this.version.map++;
+		break;
 	case 'clear':
 		if(!under(tile)){
-			this.takeFood(tile);
-			if(!this.passable(tile)){
-				this.terrain[tile] = this.pick(GROUNDS);
+			this.clearFood(tile);
+			if(this.terrain[tile] >= GROUNDS){
+				this.bare(tile);
 				this.fields_stale = true;
 				this.version.map++;
 			}
@@ -2160,10 +2354,10 @@ var UNSAVED = {home: true, exit: true, nursery: true, store: true, shelf: true, 
 var ANT_SAVED = ['id', 'side', 'kind', 'at', 'next', 'gone', 'dir', 'hp', 'food', 'job', 'heading', 'guard', 'leader', 'raiding', 'called', 'player'];
 
 function digits(numbers){
-	return Array.prototype.map.call(numbers, function(n){ return n.toString(16); }).join('');
+	return Array.prototype.map.call(numbers, function(n){ return n.toString(36); }).join('');
 }
 function fromDigits(text){
-	return Array.prototype.map.call(text, function(digit){ return parseInt(digit, 16); });
+	return Array.prototype.map.call(text, function(digit){ return parseInt(digit, 36); });
 }
 
 //without: a player to leave out, whose ant becomes a normal one
@@ -2197,7 +2391,7 @@ Sim.prototype.save = function(without){
 	for(var id in this.players){
 		var player = this.players[id];
 		if(id === without) continue;
-		out.players.push({id: id, side: player.side, name: player.name, respawn: player.respawn, show_scent: player.show_scent, alarm: player.alarm});
+		out.players.push({id: id, side: player.side, name: player.name, respawn: player.respawn, show_scent: player.show_scent, alarm: player.alarm, mark: player.mark});
 	}
 	return JSON.parse(JSON.stringify(out));	//nothing shared with the running game
 };
@@ -2338,6 +2532,7 @@ Sim.prototype.snapshot = function(id, seen){
 		caste: colony.caste,
 		auto: [colony.auto_jobs, colony.auto_caste],
 		alarm: player.alarm,
+		mark: player.mark,
 		messages: player.messages.slice(),
 		you: me ? {
 			id: me.id,
@@ -2365,13 +2560,13 @@ Sim.prototype.snapshot = function(id, seen){
 			else out.brood.push([egg.tile, Math.floor(3 * egg.age / GROW_TICKS)]);
 		});
 	if(seen.map !== this.version.map){
-		out.terrain = Array.prototype.map.call(this.terrain, function(t){ return t.toString(16); }).join('');
+		out.terrain = digits(this.terrain);
 		out.entrances = this.entrances.map(function(e){ return [e.side, e.top, e.bottom]; });
 	}
 	if(seen.food !== this.version.food){
-		out.food = [];
+		out.food = [];		//tile and how many pieces in one number, see Sim.piles
 		for(i = 0; i < CELLS; i++)
-			if(this.food[i]) out.food.push(i);
+			if(this.food[i]) out.food.push(i + CELLS * (this.food[i] - 1));
 	}
 	//tile and strength; the alarm scent as negative numbers
 	if((player.show_scent || player.alarm) && this.now % 20 === 0){
@@ -2408,7 +2603,7 @@ Sim.prototype.describe = function(id){
 	else if(ant.food) does = ant.tidy ? 'Brings food to the store' : 'Takes food home';
 	else if(ant.corpse) does = 'Carries a dead ant out';
 	else if(ant.egg) does = 'Brings the young to the nursery';
-	else if(ant.kind === SOLDIER) does = ant.guard ? 'Guards the queen' : 'Guards the entrance';
+	else if(ant.kind === SOLDIER) does = ant.guard ? 'Guards the queen' : ant.patrol && !colony.shelter ? 'Goes out with the workers' : 'Guards the entrance';
 	else does = {forage: 'Looks for food', dig: 'Digs', nurse: 'Nurses the young'}[ant.job];
 	var name = (ant.side ? 'Red ' : 'Black ') + (ant.kind === BREEDER ? (ant.id % 2 ? 'male' : 'young queen') : NAMES[ant.kind]);
 	if(player) name = 'Yellow ant, a ' + NAMES[ant.kind];
@@ -2453,6 +2648,20 @@ Sim.SPEED = SPEED;
 Sim.PEBBLE = PEBBLE;
 Sim.GROUNDS = GROUNDS;
 Sim.PLANTS = PLANTS;
+Sim.BOULDER = BOULDER;
+Sim.TUFT = TUFT;
+Sim.FERN = FERN;
+Sim.LEAVES = LEAVES;
+Sim.TWIG = TWIG;
+Sim.PEBBLES = PEBBLES;
+Sim.BARE = BARE;
+Sim.FULL = FULL;
+Sim.MARK = MARK;
+Sim.MOST_MARK = MOST_MARK;
+Sim.isRock = isRock;
+Sim.terrainOf = fromDigits;
+//the food in a snapshot, as [tile, pieces]
+Sim.piles = function(food){ return food.map(function(n){ return [n % CELLS, Math.floor(n / CELLS) + 1]; }); };
 Sim.MAX_ANTS = MAX_ANTS;
 
 Sim.help = {xOf: xOf, yOf: yOf, under: under, inside: inside, apart: apart, nestOf: nestOf};

@@ -321,7 +321,7 @@ var THINGS = [
 
 //One tile of the floor. The kitchen tiles are four of ours wide.
 Critters.floor = function(terrain, x, y){
-	var px = x % 8, py = y % 8, kind = terrain < Sim.GROUNDS ? 0 : terrain, key = kind + '.' + px + '.' + py;
+	var px = x % 8, py = y % 8, kind = THINGS[terrain] ? terrain : 0, key = kind + '.' + px + '.' + py;
 	if(floors[key]) return floors[key];
 	var dark = (px >> 2) + (py >> 2) & 1, base = dark ? [150, 164, 160] : [222, 218, 204], thing = THINGS[kind];
 	return floors[key] = paint(TILE, TILE, function(ix, iy){

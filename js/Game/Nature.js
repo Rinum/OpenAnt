@@ -264,7 +264,9 @@ Sim.prototype.digPits = function(){
 		var x = 3 + this.pick(W / 2 - 5), y = 3 + this.pick(H - 6);
 		var spots = free.map(function(half){ return y * W + (half ? W - 1 - x : x); });
 		var clear = spots.every(function(tile){
-			return sim.passable(tile) &&	//where ants can get to
+			var boulder = false;
+			sim.neighborTiles(tile, function(n){ if(sim.terrain[n] === Sim.BOULDER) boulder = true; });
+			return !boulder && sim.passable(tile) &&	//where ants can get to
 				!sim.entrances.some(function(e){ return apart(e.top, tile) < 7; }) &&
 				!sim.ants.some(function(ant){ return apart(ant.at, tile) <= 2; });
 		});
@@ -278,8 +280,8 @@ Sim.prototype.digPit = function(tile){
 	for(var dy = -1; dy <= 1; dy++)
 		for(var dx = -1; dx <= 1; dx++){
 			var i = tile + dy * W + dx;
-			this.takeFood(i);
-			this.terrain[i] = this.pick(Sim.GROUNDS);
+			this.clearFood(i);
+			this.bare(i);
 		}
 	this.fields_stale = true;
 	this.version.map++;

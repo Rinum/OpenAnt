@@ -29,6 +29,7 @@
 		<script src="js/Game/Ants.js"></script>
 		<script src="js/Game/Spider.js"></script>
 		<script src="js/Game/Soil.js"></script>
+		<script src="js/Game/Ground.js"></script>
 		<script src="js/Game/View.js"></script>
 		<script src="js/Game/Net.js"></script>
 		<script src="js/Game/Sound.js"></script>
@@ -52,22 +53,33 @@
 					<button id="black_queen" title="Go to the black queen"><img src="images/ui/blackQueen.png" alt="Black queen"></button>
 					<button id="red_queen" title="Go to the red queen"><img src="images/ui/redQueen.png" alt="Red queen"></button>
 				</div>
-				<canvas id="small_map" width="128" height="128" title="Click to look there"></canvas>
+				<canvas id="small_map" width="128" height="128" title="Click to look there. Right click, or hold a finger on it, to send your ant there"></canvas>
 				<div id="health_box">
 					<div class="label">Health</div>
 					<div class="bars">
-						<div><div class="bar" id="health_you"><i></i></div>Y</div>
-						<div><div class="bar" id="health_black"><i></i></div>B</div>
-						<div><div class="bar" id="health_red"><i></i></div>R</div>
+						<div class="tube" id="tube_you" aria-label="Health of your yellow ant"><div class="bar" id="health_you"><i></i><b class="mark"></b></div></div>
+						<div class="tube" id="tube_black" aria-label="Health of the black colony"><div class="bar" id="health_black"><i></i><b class="mark"></b></div></div>
+						<div class="tube" id="tube_red" aria-label="Health of the red colony"><div class="bar" id="health_red"><i></i><b class="mark"></b></div></div>
 					</div>
+					<div class="letters" aria-hidden="true"><span>Y</span><span>B</span><span>R</span></div>
 				</div>
 				<div id="jobs_box">
 					<div class="label">What ants do <button id="auto_jobs" class="auto" title="The ants see for themselves what is needed">Auto</button></div>
 					<canvas id="behavior" width="120" height="100" tabindex="0" aria-label="How many ants forage, dig and nurse. Use the arrow keys." title="Drag the knob: closer to a corner means more ants do that job"></canvas>
+					<div class="sets" id="jobs_sets">
+						<button class="auto" title="Look for food. Hold the button to keep the setting you have now (or Shift and click)">1</button>
+						<button class="auto" title="Dig. Hold the button to keep the setting you have now (or Shift and click)">2</button>
+						<button class="auto" title="Stay at home and nurse. Hold the button to keep the setting you have now (or Shift and click)">3</button>
+					</div>
 				</div>
 				<div id="caste_box">
 					<div class="label">Eggs become <button id="auto_caste" class="auto" title="The colony decides what it needs">Auto</button></div>
 					<canvas id="caste" width="120" height="100" tabindex="0" aria-label="How many eggs become workers, soldiers and breeders. Use the arrow keys." title="Drag the knob: closer to a corner means more eggs become that. Breeders are only of use in a full game"></canvas>
+					<div class="sets" id="caste_sets">
+						<button class="auto" title="Workers. Hold the button to keep the setting you have now (or Shift and click)">1</button>
+						<button class="auto" title="Soldiers. Hold the button to keep the setting you have now (or Shift and click)">2</button>
+						<button class="auto" title="Breeders. Hold the button to keep the setting you have now (or Shift and click)">3</button>
+					</div>
 				</div>
 				<table id="counts">
 					<thead><tr><td></td><th scope="col" id="side0" title="The black colony">B</th><th scope="col" id="side1" title="The red colony">R</th></tr></thead>
@@ -82,7 +94,7 @@
 				</table>
 				<div id="extras">
 					<button id="graphs_button" class="button" title="How both colonies have done so far, and your score">Graphs</button>
-					<button id="sound" class="button" title="Footsteps, the lawn mower, rain">Sound</button>
+					<button id="sound" class="button" title="What the ants hear: footsteps, the lawn mower, rain, digging">Sound</button>
 					<button id="music" class="button">Music</button>
 				</div>
 			</div>
@@ -94,7 +106,7 @@
 					<div id="you_text"></div>
 					<div id="messages" aria-live="polite"></div>
 				</div>
-				<div id="paused" hidden>Paused</div>
+				<button id="paused" title="Go on" hidden>Paused<small>Press here to go on</small></button>
 				<div id="info" hidden></div>
 				<div id="room" hidden>
 					<button id="room_close" class="button" title="Close" aria-label="Close">&times;</button>
@@ -111,6 +123,7 @@
 					<button class="button" data-tool="spider">Spider</button>
 					<button class="button" data-tool="antlion">Ant lion</button>
 					<button class="button" data-tool="rock">Rock</button>
+					<button class="button" data-tool="boulder">Boulder</button>
 					<button class="button" data-tool="clear">Clear / dig</button>
 					<button class="button" data-tool="fill">Fill tunnel</button>
 					<button class="button" data-tool="trail">Food trail</button>
@@ -121,21 +134,27 @@
 					<button class="button" data-tool="spray">Bug spray</button>
 				</div>
 				<div id="orders">
-					<button id="recruit5" class="button" title="The five closest ants follow you">Recruit 5</button>
-					<button id="recruit10" class="button" title="The ten closest ants follow you">Recruit 10</button>
-					<button id="attack" class="button" title="Send your followers into the other nest" disabled>Attack!</button>
-					<button id="release_half" class="button" title="Send half of your followers back to work" disabled>Release &frac12;</button>
-					<button id="release" class="button" title="Send your followers back to work" disabled>Release</button>
-					<button id="exchange" class="button" title="Change places with another ant, such as a soldier">Exchange</button>
+					<div id="ants_more" class="more" hidden>
+						<button id="recruit5" class="button" title="The five closest ants follow you (1)">Recruit 5</button>
+						<button id="recruit10" class="button" title="The ten closest ants follow you (2)">Recruit 10</button>
+						<button id="exchange" class="button" title="Change places with another ant, such as a soldier (X)">Exchange</button>
+						<button id="release_half" class="button" title="Send half of your followers back to work (3)" disabled>Release &frac12;</button>
+						<button id="release" class="button" title="Send your followers back to work (4)" disabled>Release</button>
+					</div>
+					<div id="game_more" class="more" hidden>
+						<button id="alarm" class="button" title="Leave alarm scent behind you: ants that smell it stay there and fight (0)">Alarm</button>
+						<button id="scent" class="button" title="Show the trails to food">Scent</button>
+						<button id="pause" class="button" title="Pause (P)">Pause</button>
+						<button id="speed" class="button" title="How fast time goes by (+ and -)">Speed 1&times;</button>
+						<button id="invite" class="button" title="Show the link to this room" hidden>Invite</button>
+						<button id="yard_button" class="button" title="The whole yard and the house" hidden>Yard</button>
+						<button id="menu_button" class="button">Menu</button>
+					</div>
+					<button id="ants_button" class="button opens" title="Ants that follow you" aria-expanded="false" aria-controls="ants_more">Recruit</button>
+					<button id="attack" class="button" title="Send your followers into the other nest" hidden>Attack!</button>
 					<button id="dig_hole" class="button" title="Dig a new entrance to your nest, right where you are">Dig hole</button>
 					<button id="eat" class="button" title="Eat what you carry or stand on, or let another ant feed you (E)">Eat</button>
-					<button id="alarm" class="button" title="Leave alarm scent behind you: ants that smell it stay there and fight (0)">Alarm</button>
-					<span class="gap"></span>
-					<button id="scent" class="button" title="Show the trails to food">Scent</button>
-					<button id="pause" class="button" title="Pause (P)">Pause</button>
-					<button id="invite" class="button" title="Show the link to this room" hidden>Invite</button>
-					<button id="yard_button" class="button" title="The whole yard and the house" hidden>Yard</button>
-					<button id="menu_button" class="button">Menu</button>
+					<button id="more_button" class="button opens" title="Alarm, scent, pause, speed and the menu" aria-expanded="false" aria-controls="game_more">More</button>
 				</div>
 			</div>
 		</div>
@@ -234,15 +253,16 @@
 				<p>You are the <b>yellow ant</b>. Your colony gathers food, digs and raises young by itself. You lead it to food and into battle. <b>Win by killing the other queen.</b></p>
 				<ul>
 					<li><b>Click</b> to walk there. <b>Hold</b> on an ant or a bug to see what it is and does.</li>
-					<li><b>Double-click food</b> (little green balls) to pick it up. Double-click in your nest to put it down.</li>
+					<li><b>Double-click food</b> (green balls, up to four on a heap) to pick one up. Double-click in your nest to put it down.</li>
 					<li><b>Hungry?</b> The Eat button, or a double-click on yourself, eats the food you carry. Without food, an ant next to you feeds you.</li>
 					<li><b>Double-click an entrance</b> to go in or out.</li>
 					<li><b>Double-click dirt</b> in a nest to dig a tunnel. Double-click the grass at the top of the nest to dig a new way out; next to a hole it leads you outside. Outside, <b>Dig hole</b> makes a new entrance where you stand.</li>
-					<li><b>Double-click a small rock</b> to lift it. Press <b>Put down</b>, or double-click where you want it: around food, or on the entrance of the other nest. The young in your nest can be carried too.</li>
+					<li><b>Double-click a small rock</b> to lift it. Press <b>Put down</b>, or double-click where you want it: around food, or on the entrance of the other nest. Nobody can move a <b>boulder</b>. The young in your nest can be carried too.</li>
 				</ul>
 				<p><b>Your colony</b></p>
 				<ul>
-					<li>Drag the knob in the first triangle to choose how many ants <b>forage</b>, <b>dig</b> and <b>nurse</b>. The second one sets what the eggs become: <b>soldiers</b> fight much better. <b>Auto</b> leaves it to the ants.</li>
+					<li><b>Health:</b> the yellow bar is your ant, the others are the colonies. A colony with little food in store gets weaker. Drag the small lines: below the one on the yellow bar another ant comes to feed you, below the one of your colony you are told to find food.</li>
+					<li>Drag the knob in the first triangle to choose how many ants <b>forage</b>, <b>dig</b> and <b>nurse</b>. The second one sets what the eggs become: <b>soldiers</b> fight much better, but even a worker has a lucky bite now and then. <b>Auto</b> leaves it to the ants. <b>1, 2 and 3</b> next to them are settings to go back to: hold one to keep what you have now.</li>
 					<li><b>Recruit</b> ants, lead them to food and <b>Release</b> them there: they all carry some home, and others follow the trail.</li>
 				</ul>
 				<p><b>War</b></p>
@@ -279,7 +299,8 @@
 						<li>An ant lion is the young of an insect that looks like a dragonfly.</li>
 					</ul>
 				</details>
-				<p class="with_mouse"><b>Camera:</b> drag, use the arrow keys or the edge of the screen. The wheel zooms. Space goes back to your ant.</p>
+				<p class="with_mouse"><b>Camera:</b> drag, use the arrow keys or the edge of the screen. The wheel zooms. Space goes back to your ant. A right click on the small map sends it there.</p>
+				<p class="with_mouse"><b>Keys:</b> 1 and 2 recruit five or ten, 3 releases half, 4 all of them, X exchange, E eat, 0 alarm, P pause, + and - the speed when you play alone.</p>
 				<p class="with_touch"><b>Camera:</b> drag with one finger, pinch to zoom. The button with the yellow head goes back to your ant. Swipe the row of buttons at the edge for more.</p>
 				<button id="help_close" class="button">Close</button>
 			</div>

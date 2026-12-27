@@ -112,30 +112,50 @@ canvas.world:focus-visible{ outline: none; }
 	font-weight: bold;
 	font-size: 11px;
 }
+/* three thin tubes, as in SimAnt */
+#health_box{ text-align: center; }
 .bars{
 	display: flex;
 	justify-content: center;
-	gap: 12px;
-	padding: 5px;
+	width: 84px;
+	margin: 0 auto;
+	padding: 3px 0;
+	box-sizing: border-box;
 	background: #fff;
 	border: 2px solid;
-	border-color: #777 #eee #eee #777;
+	border-color: #444 #eee #eee #444;
 }
+.tube{ flex: 1; display: flex; justify-content: center; }
+.tube.moves{ cursor: ns-resize; touch-action: none; }
 .bar{
 	position: relative;
-	width: 14px;
-	height: 56px;
+	width: 10px;
+	height: 84px;
 	border: 1px solid #000;
-	background: #ddd;
+	background: #c4c4c4;
 }
 .bar i{
 	position: absolute;
 	left: 0; right: 0; bottom: 0;
 	transition: height 0.3s;
 }
-#health_you i{ background: #f1c800; }
-#health_black i{ background: #111; }
-#health_red i{ background: #d11; }
+.mark{
+	position: absolute;
+	left: 0; right: 0;
+	height: 2px;
+	margin-bottom: -1px;
+	background: #000;
+	display: none;
+}
+.moves .mark{ display: block; }
+#health_black .mark, #health_red .mark{ background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.35); }
+.letters{ display: flex; width: 80px; margin: 1px auto 0; font-weight: bold; }
+.letters span{ flex: 1; }
+.letters span:first-child{ color: #f6e92e; text-shadow: 1px 0 #6b5d00, -1px 0 #6b5d00, 0 1px #6b5d00, 0 -1px #6b5d00; }
+.letters span:last-child{ color: #c01010; }
+#health_you i{ background: #f4e72c; }
+#health_black i{ background: #000; }
+#health_red i{ background: #c01010; }
 #behavior{
 	display: block;
 	width: 112px;
@@ -162,8 +182,13 @@ canvas.world:focus-visible{ outline: none; }
 	font: bold 10px Arial, Helvetica, sans-serif;
 	cursor: pointer;
 }
+/* the settings to go back to, next to the triangles */
+#jobs_box, #caste_box{ position: relative; }
+.sets{ position: absolute; top: 32px; right: -2px; display: grid; gap: 1px; }
+.sets .auto{ width: 18px; height: 16px; padding: 0; touch-action: manipulation; }
 .auto.on{ background: #e6d36a; border-color: #6c6c6c #f2f2f2 #f2f2f2 #6c6c6c; }
 body.touch .auto{ padding: 4px 6px; }
+body.touch .sets .auto{ width: 22px; height: 19px; padding: 0; }
 #extras{ display: grid; gap: 3px; margin-top: 6px; }
 #extras .button{ min-height: 24px; padding: 2px 4px; font-size: 12px; }
 
@@ -208,8 +233,37 @@ body.touch .auto{ padding: 4px 6px; }
 	gap: 4px;
 	pointer-events: none;
 }
-#orders button, #orders .gap{ pointer-events: auto; }
-#orders .gap{ width: 8px; }
+#orders button{ pointer-events: auto; }
+#orders .button{ padding: 4px 10px; }
+/* what opens above a button that has more to choose from */
+.more{
+	position: absolute;
+	bottom: 100%;
+	left: 50%;
+	transform: translateX(-50%);
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 4px;
+	width: 300px;
+	max-width: 100%;
+	box-sizing: border-box;
+	margin-bottom: 4px;
+	padding: 4px;
+	background: #c0c0c0;
+	border: 2px solid;
+	border-color: #eee #555 #555 #eee;
+	pointer-events: auto;
+}
+.more[hidden]{ display: none; }
+.opens::after{
+	content: '';
+	display: inline-block;
+	margin: 0 0 2px 6px;
+	border: solid transparent;
+	border-width: 0 4px 5px 4px;
+	border-bottom-color: #111;
+}
+.opens[aria-expanded=true]::after{ border-width: 5px 4px 0 4px; border-top-color: #111; }
 .button{
 	min-height: 30px;
 	padding: 4px 10px;
@@ -264,19 +318,23 @@ body.touch .auto{ padding: 4px 6px; }
 #room_close{ float: right; min-height: 0; margin-left: 8px; padding: 0 8px; }
 body.touch #room_close{ min-height: 36px; padding: 0 14px; }
 /* no pausing and no experiments in a game with others */
-body.online #pause, body.online #experiment{ display: none; }
+body.online #pause, body.online #speed, body.online #experiment{ display: none; }
 @media (min-width: 641px){
 	body.online #help_button{ grid-column: span 2; justify-self: center; }
 }
 #paused{
 	position: absolute;
-	top: 45%; left: 0; right: 0;
-	text-align: center;
+	top: 42%; left: 50%;
+	transform: translateX(-50%);
+	padding: 8px 20px;
+	border: 0;
+	background: none;
 	color: #fff;
 	font: bold 32px Arial, sans-serif;
 	text-shadow: 0 2px 4px #000;
-	pointer-events: none;
+	cursor: pointer;
 }
+#paused small{ display: block; font-size: 14px; }
 
 /* Windows */
 .window{
@@ -335,6 +393,7 @@ body.online #pause, body.online #experiment{ display: none; }
 #help summary{ cursor: pointer; }
 #graphs > div, #yard > div{ max-width: 560px; }
 #graph{ display: block; width: 100%; background: #fcfcfb; touch-action: none; }
+#score, #over_text{ white-space: pre-line; }
 #graph_text{ min-height: 16px; }
 #tally{ width: 100%; margin: 6px 0; border-collapse: collapse; font-size: 13px; line-height: 19px; }
 #tally th[scope=row]{ text-align: left; font-weight: normal; }
@@ -399,10 +458,14 @@ body.touch input, body.touch select{ font-size: 16px; }
 	#behavior, #caste{ width: 103px; height: 86px; }
 	.label{ margin: 1px 0; font-size: 10px; white-space: nowrap; }
 	body.touch .auto{ padding: 4px 5px; }
+	#jobs_box, #caste_box{ display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 2px; }
+	#jobs_box .label, #caste_box .label{ grid-column: span 2; }
+	.sets{ position: static; gap: 3px; }
+	.sets .auto, body.touch .sets .auto{ width: 28px; height: 26px; font-size: 12px; }
 	#jobs_box{ order: 2; grid-row: span 2; }
 	#health_box{ order: 4; grid-row: span 2; }
 	#caste_box{ order: 3; grid-row: span 2; }
-	.bar{ height: 66px; }
+	.bar{ height: 78px; }
 	#extras{ order: 7; grid-row: span 2; margin: 0; }
 	#extras .button{ min-height: 32px; }
 	#counts{ order: 5; grid-row: span 2; margin: 0; line-height: 17px; }
@@ -410,13 +473,18 @@ body.touch input, body.touch select{ font-size: 16px; }
 	.button{ padding: 4px 8px; }
 	#orders{
 		left: 4px; right: 4px; bottom: 4px;
-		display: grid;
-		grid-template-columns: repeat(5, 1fr);
+		flex-wrap: nowrap;
 	}
-	#orders .button{ padding: 2px; font-size: 12px; }
-	#orders .gap{ display: none; }
-	#tools{ top: 62px; bottom: 150px; }
+	#orders .button{ padding: 2px 9px; font-size: 13px; white-space: nowrap; }
+	#tools{ top: 62px; bottom: 60px; }
 	#room{ top: 110px; }
+}
+
+/* small phones */
+@media (max-width: 370px){
+	#orders{ gap: 3px; }
+	#orders .button{ padding: 2px 5px; }
+	.opens::after{ margin-left: 3px; }
 }
 
 /* Low windows: two columns, so that everything fits the height */
@@ -451,8 +519,7 @@ body.touch input, body.touch select{ font-size: 16px; }
 	#panel_back::before{ border-width: 0 12px 13px 12px; border-bottom-color: #111; }
 	#panel{ flex: 1; min-height: 0; width: 240px; border-right: 0; gap: 1px 8px; padding: 4px 6px; }
 	.label{ margin: 1px 0; }
-	.bar{ height: 24px; }
-	.bars{ padding: 3px; }
+	.bar{ height: 60px; }
 	#tools{ top: 30px; }
 	#room{ top: 40px; }
 	body.touch #tools .button{ min-height: 34px; }
