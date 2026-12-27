@@ -39,6 +39,9 @@ GameController = function(parent){
 	this.view = null;
 	this.sim = null;		//a game on this computer
 	this.net = null;		//or one with others
+	this.yard = null;		//the full game that sim is one patch of
+	this.sound = new Sound();
+	this.history = [];		//for the graphs
 	this.paused = false;
 	this.tool = null;
 	this.exchange = false;
@@ -51,11 +54,9 @@ GameController.prototype.init = function(){
 	var game = this;
 	if(TOUCH){
 		document.body.classList.add('touch');
-		Array.prototype.forEach.call(document.querySelectorAll('#help li b'), function(part){
-			part.textContent = words(part.textContent);
-		});
-		Array.prototype.forEach.call(document.querySelectorAll('#help li'), function(line){
-			line.lastChild.nodeValue = words(line.lastChild.nodeValue);
+		Array.prototype.forEach.call(document.querySelectorAll('#help li'), function change(part){
+			if(part.nodeType === 3) part.nodeValue = words(part.nodeValue);
+			else Array.prototype.forEach.call(part.childNodes, change);
 		});
 	}
 	View.load(function(images){
@@ -63,6 +64,7 @@ GameController.prototype.init = function(){
 		game.parent.add_object(game.view);
 		game.bindMouse();
 		game.bindPanel();
+		drawLogo($('logo'), images);
 		game.demo();
 		game.openMenu();
 		$('loading').hidden = true;
@@ -77,13 +79,16 @@ GameController.prototype.init = function(){
 
 GameController.prototype.stop = function(){
 	if(this.net) this.net.close();
-	this.net = this.sim = null;
+	this.keep();
+	this.net = this.sim = this.yard = null;
+	this.history = [];
+	this.hideInfo();
 	this.paused = false;
 	this.said = 0;
 	this.setTool(null);
 	this.setExchange(false);
 	this.view.reset();
-	$('over').hidden = true;
+	$('over').hidden = $('graphs').hidden = $('yard').hidden = $('yard_button').hidden = true;
 	$('messages').textContent = '';
 	$('tools').hidden = true;
 	$('room').hidden = $('invite').hidden = true;
@@ -105,24 +110,75 @@ GameController.prototype.demo = function(){
 	this.view.look('surface', 16 * Sim.W + 16);
 };
 
-GameController.prototype.startLocal = function(options){
+//saved: a game to go on with
+GameController.prototype.startLocal = function(options, saved){
 	this.stop();
 	this.is_demo = false;
 	this.options = options;
-	this.sim = new Sim(options);
-	this.sim.addPlayer('me', Sim.BLACK, 'You');
-	this.startClock();
+	this.sim = saved ? Sim.load(saved) : new Sim(options);
+	if(!saved) this.sim.addPlayer('me', Sim.BLACK, 'You');
+	this.begin();
 	$('tools').hidden = !options.experiment;
-	$('menu').hidden = true;
 	if(options.experiment){
 		//most tools work on the surface
 		this.view.follow = false;
 		this.view.look('surface', 16 * Sim.W + 16);
-	}
-	if(options.experiment)
 		this.say('Pick a tool, then click on the map.');
-	else
-		this.say('Click to walk. Double-click to pick up food, dig, or go through an entrance.');
+	} else {
+		this.say(saved ? 'Welcome back.' : 'Click to walk. Double-click to pick up food, dig, or go through an entrance.');
+	}
+};
+
+GameController.prototype.startFull = function(options, saved){
+	this.stop();
+	this.is_demo = false;
+	this.options = {full: true, level: options.level};
+	this.yard = saved ? Yard.load(saved) : new Yard(options);
+	this.sim = this.yard.sim;
+	if(!saved) this.sim.addPlayer('me', Sim.BLACK, 'You');
+	this.begin();
+	$('yard_button').hidden = false;
+	if(this.yard.lost) this.openYard('This colony is lost. Choose another one of yours.');
+	else if(saved) this.say('Welcome back.');
+};
+
+GameController.prototype.begin = function(){
+	this.startClock();
+	$('menu').hidden = true;
+	if(remember('sound') !== 'off') this.sound.setOn(true);
+	this.refreshToggles();
+};
+
+//Games on this computer are kept in the browser, one quick and one full game.
+var SAVE_VERSION = 2;
+
+GameController.prototype.keep = function(){
+	if(!this.sim || this.is_demo || this.net || this.options.experiment) return;
+	var name = this.yard ? 'full' : 'quick', over = this.yard ? this.yard.over : this.sim.over;
+	remember('game.' + name, over ? '' : JSON.stringify({version: SAVE_VERSION, level: this.options.level, data: (this.yard || this.sim).save()}));
+};
+
+GameController.prototype.kept = function(name){
+	try {
+		var saved = JSON.parse(remember('game.' + name) || 'null');
+		return saved && saved.version === SAVE_VERSION ? saved : null;
+	} catch(e){
+		return null;
+	}
+};
+
+GameController.prototype.goOn = function(name){
+	var saved = this.kept(name);
+	try {
+		if(name === 'full') this.startFull({level: saved.level}, saved.data);
+		else this.startLocal({level: saved.level}, saved.data);
+	} catch(e){
+		remember('game.' + name, '');
+		this.sim = this.yard = null;
+		this.demo();
+		this.openMenu();
+		$('menu_error').textContent = 'That game can not be opened any more.';
+	}
 };
 
 GameController.prototype.startClock = function(){
@@ -142,6 +198,8 @@ GameController.prototype.startOnline = function(room){
 	$('menu').hidden = true;
 	$('waiting').hidden = false;
 	$('waiting_text').textContent = room ? 'Entering the room...' : 'Looking for a game...';
+	if(remember('sound') !== 'off') this.sound.setOn(true);
+	this.refreshToggles();
 	document.body.classList.add('online');
 	this.net = new Net({
 		room: room,
@@ -204,9 +262,9 @@ GameController.prototype.run = function(){
 	if(this.sim){
 		//constant game speed, whatever the speed of the graphics
 		var step = 1000 / Sim.TPS, ticks = 0;
-		if(this.paused || !$('help').hidden || (!$('menu').hidden && !this.is_demo)) this.next = now + step;
+		if(this.paused || !$('help').hidden || !this.is_demo && !($('menu').hidden && $('yard').hidden && $('graphs').hidden)) this.next = now + step;
 		while(this.next <= now && ticks < 5){
-			this.sim.tick();
+			(this.yard || this.sim).tick();
 			this.next += step;
 			ticks++;
 		}
@@ -217,6 +275,11 @@ GameController.prototype.run = function(){
 			this.take(snapshot);
 		}
 		if(this.sim.over && this.is_demo) this.demo();
+		if(this.yard) this.followYard();
+		if(!this.kept_at || now - this.kept_at > 10000){
+			this.kept_at = now;
+			if(ticks) this.keep();
+		}
 	}
 	this.scrollCamera(now);
 };
@@ -225,6 +288,7 @@ GameController.prototype.take = function(snapshot){
 	var restarted = this.view.now && snapshot.tick < this.view.now.tick;
 	if(restarted){
 		this.said = 0;
+		this.history = [];
 		$('over').hidden = true;
 		this.view.follow = true;
 	}
@@ -232,8 +296,11 @@ GameController.prototype.take = function(snapshot){
 	if(this.net && snapshot.players.length > this.company) this.showInvite(false);
 	this.company = snapshot.players.length;
 	this.view.take(snapshot, performance.now());
+	if(snapshot.stats) this.record(snapshot);
 	if(this.is_demo)
 		return this.drawPanel(snapshot);
+	this.sound.follow(snapshot);
+	if(this.asked) this.showInfo(snapshot.look);
 	var game = this;
 	snapshot.messages.forEach(function(message){
 		if(message.id > game.said){
@@ -241,11 +308,11 @@ GameController.prototype.take = function(snapshot){
 			game.say(message.text);
 		}
 	});
-	if(snapshot.over && $('over').hidden){
+	if(snapshot.over && $('over').hidden && !this.yard){
 		var won = snapshot.winner === snapshot.side;
 		$('over_title').textContent = won ? 'You win!' : 'You lose';
 		$('over_text').textContent = (snapshot.winner === Sim.RED ? 'The black' : 'The red') + ' queen is dead.' +
-			(this.net ? ' A new game starts in a moment.' : '');
+			(this.net ? ' A new game starts in a moment.' : '') + ' ' + this.scoreText();
 		$('again').hidden = !!this.net;
 		$('over').hidden = false;
 	}
@@ -276,8 +343,12 @@ GameController.prototype.bindMouse = function(){
 		if(canvas.setPointerCapture)
 			try { canvas.setPointerCapture(event.pointerId); } catch(e){}
 		pointers[event.pointerId] = {x: p.x, y: p.y, start: p, moved: false, button: event.button};
+		clearTimeout(game.holding);
+		game.held = false;
 		if(down().length === 2) pinch = gap();
-		if(game.tool && event.button === 0) game.useTool(p);
+		if(game.tool && event.button === 0) game.useTool(p, true);
+		else if(!game.exchange && event.button === 0 && down().length === 1)
+			game.holding = setTimeout(function(){ game.held = game.askInfo(p); }, 450);
 	});
 	canvas.addEventListener('pointermove', function(event){
 		var p = place(event), pointer = pointers[event.pointerId];
@@ -286,6 +357,8 @@ GameController.prototype.bindMouse = function(){
 		var dx = p.x - pointer.x, dy = p.y - pointer.y;
 		if(Math.hypot(p.x - pointer.start.x, p.y - pointer.start.y) > 8) pointer.moved = true;
 		if(!pointer.moved) return;
+		clearTimeout(game.holding);
+		if(game.held) return;
 		pointer.x = p.x;
 		pointer.y = p.y;
 		if(down().length === 2){
@@ -302,6 +375,13 @@ GameController.prototype.bindMouse = function(){
 	canvas.addEventListener('pointerup', function(event){
 		var pointer = pointers[event.pointerId], p = place(event);
 		delete pointers[event.pointerId];
+		clearTimeout(game.holding);
+		if(game.held){
+			game.held = false;
+			game.hideInfo();
+			last = null;
+			return;
+		}
 		if(!pointer || pointer.moved || pointer.button !== 0 || game.tool) return;
 		if(game.exchange){
 			var ant = game.view.ownAntAt(p.x, p.y);
@@ -314,12 +394,21 @@ GameController.prototype.bindMouse = function(){
 		if(tile < 0) return;
 		var twice = last && time - last.time < 500 && Math.hypot(p.x - last.x, p.y - last.y) < 24;
 		//The camera may have moved since the first click: that one counts.
-		if(twice) tile = last.tile;
-		last = twice ? null : {tile: tile, time: time, x: p.x, y: p.y};
+		var who = game.view.antAt(p.x, p.y, 15), id = who ? who.id : null;
+		if(twice){
+			tile = last.tile;
+			id = last.id || id;
+		}
+		last = twice ? null : {tile: tile, time: time, x: p.x, y: p.y, id: id};
 		game.view.follow = true;
-		game.command({type: twice ? 'act' : 'move', x: tile % Sim.W, y: Math.floor(tile / Sim.W)});
+		game.command({type: twice ? 'act' : 'move', x: tile % Sim.W, y: Math.floor(tile / Sim.W), ant: id});
 	});
-	canvas.addEventListener('pointercancel', function(event){ delete pointers[event.pointerId]; });
+	canvas.addEventListener('pointercancel', function(event){
+		delete pointers[event.pointerId];
+		clearTimeout(game.holding);
+		game.held = false;
+		game.hideInfo();
+	});
 	canvas.addEventListener('pointerleave', function(){ game.mouse = null; });
 	canvas.addEventListener('contextmenu', function(event){ event.preventDefault(); });
 	canvas.addEventListener('wheel', function(event){
@@ -332,7 +421,9 @@ GameController.prototype.bindMouse = function(){
 		if(/INPUT|SELECT|TEXTAREA/.test(event.target.tagName) || event.ctrlKey || event.metaKey || event.altKey) return;
 		var key = event.key.toLowerCase();
 		if(key === 'escape'){
-			if(!$('help').hidden) $('help').hidden = true;
+			var open = ['help', 'graphs', 'yard'].filter(function(id){ return !$(id).hidden; })[0];
+			if(open === 'yard') game.closeYard();
+			else if(open) $(open).hidden = true;
 			else { game.setTool(null); game.setExchange(false); game.showInvite(false); }
 		}
 		if(!$('menu').hidden) return;
@@ -345,6 +436,8 @@ GameController.prototype.bindMouse = function(){
 			event.preventDefault();
 		}
 		if(key === 'p') game.togglePause();
+		if(key === 'e') game.command({type: 'eat'});
+		if(key === '0') game.toggleAlarm();
 	});
 	window.addEventListener('keyup', function(event){ delete game.keys[event.key.toLowerCase()]; });
 	window.addEventListener('blur', function(){ game.keys = {}; game.mouse = null; });
@@ -357,6 +450,7 @@ GameController.prototype.bindMouse = function(){
 		if(document.hidden) away(); else back();
 	});
 	window.addEventListener('pagehide', away);
+	window.addEventListener('pagehide', function(){ game.keep(); });
 	window.addEventListener('pageshow', back);
 };
 
@@ -378,10 +472,61 @@ GameController.prototype.scrollCamera = function(now){
 	if(dx || dy) this.view.scroll(dx * passed * 0.7, dy * passed * 0.7);
 };
 
-GameController.prototype.useTool = function(p){
+//first: the button just went down. Creatures and weather come one at a time,
+//the rest can be painted by dragging.
+GameController.prototype.useTool = function(p, first){
 	var tile = this.view.tileAt(p.x, p.y);
+	if(!first && !/^(food|rock|clear|fill|trail|alarm)$/.test(this.tool))
+		return;
 	if(tile >= 0)
 		this.command({type: 'place', what: this.tool, x: tile % Sim.W, y: Math.floor(tile / Sim.W)});
+};
+
+/*
+ * Holding the button or a finger on something tells what it is.
+ */
+
+var CREATURES = {
+	spider: 'Spider. Eats ants of both colonies, and is hard to kill.',
+	caterpillar: 'Caterpillar. Harmless. Turns into food when enough ants surround it.',
+	sowbug: 'Sow bug. Does nothing but get in the way.',
+	antlion: 'Ant lion. Ants that walk into its pit are eaten.'
+};
+
+//Returns whether there is something to tell about at a point on the screen.
+GameController.prototype.askInfo = function(p){
+	if(!this.view.now || this.is_demo) return false;
+	var creature = this.view.creatureAt(p.x, p.y), ant = this.view.antAt(p.x, p.y, 26);
+	if(!creature && !ant) return false;
+	var box = $('info'), w = this.view.canvas.width;
+	box.style.left = Math.max(4, Math.min(w - 210, p.x - 100)) + 'px';
+	box.style.top = (p.y > 110 ? p.y - 96 : p.y + 40) + 'px';
+	if(creature){
+		box.textContent = CREATURES[creature];
+		box.hidden = false;
+	} else {
+		this.asked = ant.id;
+		this.command({type: 'look', id: ant.id});
+	}
+	return true;
+};
+
+GameController.prototype.showInfo = function(look){
+	if(!look || look.id !== this.asked) return;
+	$('info').textContent = look.name + '. ' + look.does + '. Health ' + look.health + '%.';
+	$('info').hidden = false;
+};
+
+GameController.prototype.hideInfo = function(){
+	$('info').hidden = true;
+	if(this.asked) this.command({type: 'look'});
+	this.asked = null;
+};
+
+GameController.prototype.toggleAlarm = function(){
+	var on = !(this.view.now && this.view.now.alarm);
+	this.command({type: 'alarm', on: on});
+	this.say(on ? 'Alarm scent: walk where you want guards. Press Alarm again to stop.' : 'You leave no more alarm scent.');
 };
 
 /*
@@ -400,6 +545,10 @@ GameController.prototype.openMenu = function(){
 	$('menu_error').textContent = '';
 	$('join').hidden = !room;
 	$('resume').hidden = this.is_demo;
+	if(!this.is_demo) this.keep();
+	$('continue_quick').hidden = !this.is_demo || !this.kept('quick');
+	$('continue_full').hidden = !this.is_demo || !this.kept('full');
+	$('saved').hidden = $('continue_quick').hidden && $('continue_full').hidden;
 	$('menu').hidden = false;
 	$('friends_choice').hidden = true;
 };
@@ -450,6 +599,7 @@ GameController.prototype.refreshToggles = function(){
 	$('paused').hidden = !this.paused;
 	$('scent').classList.toggle('on', this.view.show_scent);
 	$('music').classList.toggle('on', !!this.playing);
+	$('sound').classList.toggle('on', this.sound.on);
 };
 
 GameController.prototype.bindPanel = function(){
@@ -457,13 +607,16 @@ GameController.prototype.bindPanel = function(){
 	function click(id, work){ $(id).addEventListener('click', work); }
 	function queen(side){
 		return function(){
+			var at = view.now.colonies[side].queen_at;
+			if(at < 0) return game.say('There is no ' + (side ? 'red' : 'black') + ' queen here.');
 			view.follow = false;
-			view.look(side ? 'red' : 'black', view.now.colonies[side].queen_at);
+			view.look(view.placeOf(at), at);
 		};
 	}
 	function nest(side){
 		return function(){
 			var e = view.entrances.filter(function(e){ return e[0] === side; })[0];
+			if(!e) return game.say('There is no ' + (side ? 'red' : 'black') + ' nest here.');
 			view.follow = false;
 			view.look('surface', e[1]);
 		};
@@ -471,7 +624,7 @@ GameController.prototype.bindPanel = function(){
 
 	click('help_button', function(){ $('help').hidden = false; });
 	click('help_close', function(){ $('help').hidden = true; });
-	click('experiment', function(){ game.startLocal({experiment: true}); });
+	click('experiment', function(){ if(!game.net) game.startLocal({experiment: true}); });
 	click('map', function(){ view.overview(); });
 	click('black_nest', nest(0));
 	click('red_nest', nest(1));
@@ -491,6 +644,16 @@ GameController.prototype.bindPanel = function(){
 	click('recruit10', function(){ game.command({type: 'recruit', count: 10}); });
 	click('attack', function(){ game.command({type: 'attack'}); });
 	click('release', function(){ game.command({type: 'release'}); });
+	click('release_half', function(){ game.command({type: 'release', half: true}); });
+	click('eat', function(){ game.command({type: 'eat'}); });
+	click('alarm', function(){ game.toggleAlarm(); });
+	click('sound', function(){
+		game.sound.setOn(!game.sound.on);
+		remember('sound', game.sound.on ? 'on' : 'off');
+		game.refreshToggles();
+	});
+	click('auto_jobs', function(){ game.command({type: 'auto', what: 'jobs', on: !(view.now && view.now.auto[0])}); });
+	click('auto_caste', function(){ game.command({type: 'auto', what: 'caste', on: !(view.now && view.now.auto[1])}); });
 	click('dig_hole', function(){ game.command({type: 'dig'}); });
 	click('exchange', function(){ game.setExchange(!game.exchange); });
 	click('scent', function(){
@@ -524,6 +687,12 @@ GameController.prototype.bindPanel = function(){
 		remember('level', $('level').value);
 		game.startLocal({level: [0.6, 1, 1.35][$('level').value - 1]});
 	});
+	click('full', function(){
+		remember('level', $('level').value);
+		game.startFull({level: [0.6, 1, 1.35][$('level').value - 1]});
+	});
+	click('continue_quick', function(){ game.goOn('quick'); });
+	click('continue_full', function(){ game.goOn('full'); });
 	click('quick', function(){ game.startOnline(null); });
 	click('friends', function(){ $('friends_choice').hidden = !$('friends_choice').hidden; });
 	click('friends_teams', function(){ game.newRoom(false); });
@@ -531,7 +700,10 @@ GameController.prototype.bindPanel = function(){
 	click('join', function(){ game.startOnline(game.roomInLink()); });
 	click('menu_experiment', function(){ game.startLocal({experiment: true}); });
 	click('menu_help', function(){ $('help').hidden = false; });
-	click('again', function(){ game.startLocal(game.options); });
+	click('again', function(){
+		if(game.options.full) game.startFull(game.options);
+		else game.startLocal(game.options);
+	});
 	click('over_menu', function(){ game.leave(); });
 	click('waiting_leave', function(){ game.leave(); });
 	click('invite', function(){ game.showInvite($('room').hidden); });
@@ -552,12 +724,17 @@ GameController.prototype.bindPanel = function(){
 		});
 	});
 
-	$('soldiers').addEventListener('input', function(){
-		game.touched_soldiers = performance.now();
-		$('soldiers_text').textContent = this.value + '%';
-		game.command({type: 'soldiers', percent: this.value});
+	this.jobs = new Triangle($('behavior'), [['forage', 'Forage'], ['dig', 'Dig'], ['nurse', 'Nurse']], function(shares){
+		shares.type = 'behavior';
+		game.command(shares);
 	});
-	this.bindTriangle();
+	this.caste = new Triangle($('caste'), [['worker', 'Worker'], ['soldier', 'Soldier'], ['breeder', 'Breeder']], function(shares){
+		shares.type = 'caste';
+		game.command(shares);
+	});
+	this.bindGraphs();
+	this.bindYard();
+	this.bindPages();
 
 	var small = $('small_map');
 	function jump(event){
@@ -579,27 +756,74 @@ GameController.prototype.bindPanel = function(){
 		$('quick').disabled = $('friends').disabled = $('join').disabled = true;
 };
 
+//On a phone the panel is a strip that can be dragged, sideways or, when the phone
+//lies on its side, up and down. The buttons at its ends turn to the next part
+//that does not fit on the screen, or back.
+GameController.prototype.bindPages = function(){
+	var panel = $('panel'), back = $('panel_back'), on = $('panel_on');
+	function upright(){ return panel.scrollWidth > panel.clientWidth + 2; }
+	function place(){ return upright() ? panel.scrollLeft : panel.scrollTop; }
+	function size(){ return upright() ? panel.clientWidth : panel.clientHeight; }
+	function all(){ return upright() ? panel.scrollWidth : panel.scrollHeight; }
+	//the parts of the panel in order: where they begin and end
+	function parts(){
+		var wide = upright(), corner = panel.getBoundingClientRect(), start = (wide ? corner.left : corner.top) - place();
+		return Array.prototype.map.call(panel.children, function(part){
+			var box = part.getBoundingClientRect();
+			return {from: (wide ? box.left : box.top) - start, to: (wide ? box.right : box.bottom) - start};
+		}).sort(function(a, b){ return a.from - b.from; });
+	}
+	function turn(way){
+		var width = size(), at = place(), margin = 5, to;
+		if(way > 0){
+			var next = parts().filter(function(part){ return part.to > at + width + 1; })[0];
+			to = next ? next.from - margin : at;
+			if(to <= at + 1) to = at + width;		//wider than the screen
+		} else {
+			//what ends right before this page goes to the right edge
+			var last = parts().filter(function(part){ return part.from < at - 1; }).pop();
+			to = last ? last.to + margin - width : 0;
+			if(to >= at - 1) to = at - width;
+			//a page begins with a whole part
+			var first = parts().filter(function(part){ return part.from >= to; })[0];
+			if(first && first.from - margin < at - 1) to = first.from - margin;
+		}
+		to = Math.max(0, Math.min(all() - width, to));
+		panel.scrollTo(upright() ? {left: to, behavior: 'smooth'} : {top: to, behavior: 'smooth'});
+	}
+	function show(){
+		back.disabled = place() < 3;
+		on.disabled = place() > all() - size() - 3;
+	}
+	back.addEventListener('click', function(){ turn(-1); });
+	on.addEventListener('click', function(){ turn(1); });
+	panel.addEventListener('scroll', show);
+	window.addEventListener('resize', show);
+	show();
+};
+
 /*
- * The behavior control: a triangle with a job in every corner. The closer the
- * knob is to a corner, the more ants do that job.
+ * A control in the shape of a triangle, with a choice in every corner. The
+ * closer the knob is to a corner, the more ants do or become that.
  */
 
-var CORNERS = [
-	{job: 'forage', x: 60, y: 16},
-	{job: 'dig', x: 14, y: 82},
-	{job: 'nurse', x: 106, y: 82}
-];
+var CORNERS = [{x: 60, y: 16}, {x: 14, y: 82}, {x: 106, y: 82}];
 
-GameController.prototype.bindTriangle = function(){
-	var game = this, canvas = $('behavior');
+//names: [key, label] of each corner. changed(shares) gets percentages by key
+function Triangle(canvas, names, changed){
+	this.canvas = canvas;
+	this.names = names;
+	this.changed = changed;
+	this.shares = null;
+	this.touched = 0;
+	var triangle = this;
 	function set(event){
 		var box = canvas.getBoundingClientRect(), a = CORNERS[0], b = CORNERS[1], c = CORNERS[2];
 		var x = (event.clientX - box.left) * canvas.width / box.width, y = (event.clientY - box.top) * canvas.height / box.height;
 		var area = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
-		var f = Math.max(0, ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / area);
-		var d = Math.max(0, ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / area);
-		var n = Math.max(0, 1 - ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / area - ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / area);
-		game.setBehavior(f, d, n);
+		var first = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / area;
+		var second = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / area;
+		triangle.set([Math.max(0, first), Math.max(0, second), Math.max(0, 1 - first - second)]);
 	}
 	canvas.addEventListener('pointerdown', function(event){
 		if(canvas.setPointerCapture) try { canvas.setPointerCapture(event.pointerId); } catch(e){}
@@ -607,28 +831,36 @@ GameController.prototype.bindTriangle = function(){
 	});
 	canvas.addEventListener('pointermove', function(event){ if(event.buttons) set(event); });
 	canvas.addEventListener('keydown', function(event){
-		var b = game.behavior || {forage: 34, dig: 33, nurse: 33}, step = 8, f = b.forage, d = b.dig, n = b.nurse;
-		if(event.key === 'ArrowUp') f += step;
-		else if(event.key === 'ArrowDown') f = Math.max(0, f - step);
-		else if(event.key === 'ArrowLeft') d += step;
-		else if(event.key === 'ArrowRight') n += step;
+		var now = names.map(function(name){ return triangle.shares ? triangle.shares[name[0]] : 33; });
+		if(event.key === 'ArrowUp') now[0] += 8;
+		else if(event.key === 'ArrowDown') now[0] = Math.max(0, now[0] - 8);
+		else if(event.key === 'ArrowLeft') now[1] += 8;
+		else if(event.key === 'ArrowRight') now[2] += 8;
 		else return;
 		event.preventDefault();
 		event.stopPropagation();
-		game.setBehavior(f, d, n);
+		triangle.set(now);
 	});
+}
+
+Triangle.prototype.set = function(values){
+	var sum = values[0] + values[1] + values[2], shares = this.shares = {}, out = {};
+	if(!(sum > 0)) return;
+	this.names.forEach(function(name, i){ out[name[0]] = shares[name[0]] = 100 * values[i] / sum; });
+	this.touched = performance.now();
+	this.changed(out);
+	this.draw();
 };
 
-GameController.prototype.setBehavior = function(f, d, n){
-	var sum = f + d + n;
-	this.behavior = {forage: 100 * f / sum, dig: 100 * d / sum, nurse: 100 * n / sum};
-	this.touched_behavior = performance.now();
-	this.command({type: 'behavior', forage: this.behavior.forage, dig: this.behavior.dig, nurse: this.behavior.nurse});
-	this.drawTriangle();
+//Teammates share these controls, and the ants change them on Auto.
+Triangle.prototype.follow = function(shares){
+	if(this.shares && performance.now() - this.touched < 1500) return;
+	this.shares = shares;
+	this.draw();
 };
 
-GameController.prototype.drawTriangle = function(){
-	var canvas = $('behavior'), c = canvas.getContext('2d'), b = this.behavior;
+Triangle.prototype.draw = function(){
+	var canvas = this.canvas, c = canvas.getContext('2d'), shares = this.shares, x = 0, y = 0;
 	c.clearRect(0, 0, canvas.width, canvas.height);
 	c.beginPath();
 	CORNERS.forEach(function(corner, i){ c[i ? 'lineTo' : 'moveTo'](corner.x, corner.y); });
@@ -640,16 +872,11 @@ GameController.prototype.drawTriangle = function(){
 	c.stroke();
 	c.font = 'bold 10px Arial, sans-serif';
 	c.fillStyle = '#111';
-	c.textAlign = 'center';
-	c.fillText('Forage ' + Math.round(b.forage) + '%', 60, 10);
-	c.textAlign = 'left';
-	c.fillText('Dig ' + Math.round(b.dig) + '%', 2, 96);
-	c.textAlign = 'right';
-	c.fillText('Nurse ' + Math.round(b.nurse) + '%', 119, 96);
-	var x = 0, y = 0;
-	CORNERS.forEach(function(corner){
-		x += corner.x * b[corner.job] / 100;
-		y += corner.y * b[corner.job] / 100;
+	this.names.forEach(function(name, i){
+		c.textAlign = ['center', 'left', 'right'][i];
+		c.fillText(name[1] + ' ' + Math.round(shares[name[0]]) + '%', [60, 1, 120][i], i ? 96 : 10);
+		x += CORNERS[i].x * shares[name[0]] / 100;
+		y += CORNERS[i].y * shares[name[0]] / 100;
 	});
 	c.beginPath();
 	c.arc(x, y, 6, 0, 2 * Math.PI);
@@ -665,15 +892,11 @@ GameController.prototype.drawPanel = function(snapshot){
 	this.drawn = now;
 	this.view.drawMap($('small_map'));
 
-	//teammates share these controls, so they can change by themselves
-	if(!this.touched_behavior || now - this.touched_behavior > 1500 || !this.behavior){
-		this.behavior = snapshot.behavior;
-		this.drawTriangle();
-	}
-	if(!this.touched_soldiers || now - this.touched_soldiers > 1500){
-		$('soldiers').value = snapshot.soldiers;
-		$('soldiers_text').textContent = Math.round(snapshot.soldiers) + '%';
-	}
+	this.jobs.follow(snapshot.behavior);
+	this.caste.follow(snapshot.caste);
+	$('auto_jobs').classList.toggle('on', snapshot.auto[0]);
+	$('auto_caste').classList.toggle('on', snapshot.auto[1]);
+	$('alarm').classList.toggle('on', snapshot.alarm);
 
 	var you = snapshot.you, side = snapshot.side;
 	function bar(id, value){
@@ -686,16 +909,20 @@ GameController.prototype.drawPanel = function(snapshot){
 	snapshot.colonies.forEach(function(colony, s){
 		$('workers' + s).textContent = colony.workers;
 		$('fighters' + s).textContent = colony.soldiers;
+		$('breeders' + s).textContent = colony.breeders;
 		$('brood' + s).textContent = colony.brood;
 		$('food' + s).textContent = colony.food;
 		$('queen' + s).textContent = colony.queen + '%';
 		$('side' + s).classList.toggle('mine', s === side && !this.is_demo);
 	}, this);
-	$('you_text').textContent = !you ? 'Waiting for a new yellow ant...' :
+	$('breeders_row').hidden = !this.yard && !snapshot.colonies[0].breeders && !snapshot.colonies[1].breeders;
+	$('you_text').textContent = !you ? (snapshot.colonies[side].queen ? 'Waiting for a new yellow ant...' : '') :
+		snapshot.landing ? 'Find a good place for your nest, then press Dig hole.' :
+		(you.kind === Sim.QUEEN ? 'You are the queen. ' : '') +
 		(you.hp < 100 ? 'Health ' + you.hp + '%. ' : '') +
-		(you.energy < 50 ? words('You are hungry: double-click on food to eat. ') : '') +
-		(you.food ? 'Carrying food. ' : '') +
+		(you.energy < 50 ? (you.food ? 'You are hungry: press Eat. ' : words('You are hungry: double-click on food to eat. ')) : '') +
+		(you.food ? 'Carrying food. ' : you.holds ? 'Carrying ' + (you.holds === 'rock' ? 'a rock. ' : 'the young. ') : '') +
 		(you.followers ? you.followers + ' following. ' : '') + (you.raiders ? you.raiders + ' attacking. ' : '');
 	$('attack').disabled = !you || !you.followers;
-	$('release').disabled = !you || !(you.followers || you.raiders);
+	$('release').disabled = $('release_half').disabled = !you || !(you.followers || you.raiders);
 };

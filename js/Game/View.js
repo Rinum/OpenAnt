@@ -98,6 +98,7 @@ View.prepare = function(images){
 		return [Math.min(255, r * 1.15 + 20), g * 0.55, b * 0.35, a];
 	}) || images.yellow;
 	Food.prepare();
+	Critters.prepare();
 	return images;
 };
 
@@ -125,6 +126,10 @@ View.prototype.reset = function(){
 	this.entrances = [];
 	this.food = [];
 	this.scent = [];
+	this.dead = [];			//lie around for a while
+	this.bugs = [];
+	this.level = 0;			//rows of water, with fractions
+	this.house = false;
 	this.show_scent = false;
 	this.arrived = 0;
 	this.interval = 50;
@@ -146,7 +151,11 @@ View.prototype.resize = function(){
 
 View.prototype.take = function(snapshot, time){
 	var first = !this.now, moved = this.positions(time), old = this.ants, view = this;
-	if(first || snapshot.tick < this.now.tick) old = {};
+	if(first || snapshot.tick < this.now.tick || snapshot.tick > this.now.tick + 200){
+		old = {};
+		this.dead = [];
+		this.bugs = [];
+	}
 	if(!first)
 		this.interval = Math.max(40, Math.min(600, this.interval * 0.8 + (time - this.arrived) * 0.2));
 	this.arrived = time;
@@ -159,6 +168,19 @@ View.prototype.take = function(snapshot, time){
 		ant.px = near ? was[0] : ant.x;
 		ant.py = near ? was[1] : ant.y;
 		view.ants[ant.id] = ant;
+	});
+	for(var id in old)
+		if(!this.ants[id] && moved[id][1] < H * TILE - TILE / 2)		//those in the nests are in the snapshot
+			this.dead.push({x: moved[id][0], y: moved[id][1], ant: old[id], time: time});
+	while(this.dead.length > 120) this.dead.shift();
+	var before = this.bugs, places = moved.bugs || [];
+	this.bugs = (snapshot.bugs || []).map(function(row, i){
+		var bug = {x: row[0], y: row[1], dir: row[2], kind: row[3], busy: row[4], px: row[0], py: row[1]}, was = places[i];
+		if(was && before[i] && before[i].kind === bug.kind && Math.abs(was[0] - bug.x) < 2 * TILE && Math.abs(was[1] - bug.y) < 2 * TILE){
+			bug.px = was[0];
+			bug.py = was[1];
+		}
+		return bug;
 	});
 	var spider = snapshot.spider;
 	if(spider){
@@ -176,15 +198,22 @@ View.prototype.take = function(snapshot, time){
 		for(var i = 0; i < snapshot.terrain.length; i++)
 			this.terrain.push(parseInt(snapshot.terrain[i], 16));
 		this.entrances = snapshot.entrances;
+		if(this.house !== !!snapshot.house) this.painted = null;
+		this.house = !!snapshot.house;
 		this.paintGround();
 	}
 	if(snapshot.food) this.food = snapshot.food;
 	if(snapshot.scent) this.scent = snapshot.scent;
 
-	//go where the yellow ant goes
+	//Go where the yellow ant goes. When it goes through an entrance in front of
+	//our eyes we always go along, even if the mouse has scrolled a little.
 	var me = snapshot.you, place = me && this.placeOf(me.at);
+	if(me && this.me === me.id && place !== this.place && this.place === this.view)
+		this.follow = true;
 	if(me && this.follow && (first || place !== this.view))
 		this.look(place, me.at);
+	this.me = me ? me.id : -1;
+	this.place = place;
 };
 
 //All of the ground is one picture: tiles drawn one by one can show lines between
@@ -198,14 +227,14 @@ View.prototype.paintGround = function(){
 			canvas.height = 2 * H * TILE * scale;
 			return {scale: scale, canvas: canvas, context: canvas.getContext('2d')};
 		});
-		this.painted = [];
 	}
+	this.painted = this.painted || [];
 	var images = this.images;
 	for(var i = 0; i < this.terrain.length; i++){
-		var t = this.terrain[i];
-		if(this.painted[i] === t) continue;
-		this.painted[i] = t;
-		var from = i < LAYER ? images['t' + t] : t ? images.tunnel : images.dirt, fx = 0, fy = 0, size = TILE;
+		var t = this.terrain[i], cut = i >= LAYER && !t ? this.cuts(i) : 0;
+		if(this.painted[i] === t + cut * 16) continue;
+		this.painted[i] = t + cut * 16;
+		var from = i < LAYER ? (this.house ? Critters.floor(t, i % W, Math.floor(i / W)) : images['t' + t]) : t ? images.tunnel : cut ? this.cutDirt(cut) : images.dirt, fx = 0, fy = 0, size = TILE;
 		this.grounds.forEach(function(ground){
 			//half the size of the one before, so every dot is the average of four
 			var to = TILE * ground.scale, x = i % W * to, y = Math.floor(i / W) * to;
@@ -216,6 +245,47 @@ View.prototype.paintGround = function(){
 			size = to;
 		});
 	}
+};
+
+//The corners of a dirt tile that have tunnels on both sides are cut off. That
+//makes a passage out of tunnel tiles that only touch at their corners.
+//1: top left, 2: top right, 4: bottom right, 8: bottom left
+View.prototype.cuts = function(i){
+	var x = i % W, t = this.terrain;
+	var up = i - W >= LAYER && t[i - W], down = t[i + W], left = x && t[i - 1], right = x < W - 1 && t[i + 1];
+	return (up && left ? 1 : 0) + (up && right ? 2 : 0) + (down && right ? 4 : 0) + (down && left ? 8 : 0);
+};
+
+View.prototype.cutDirt = function(cut){
+	return this.cutTiles(cut)[0];
+};
+
+//only the corners that are cut off
+View.prototype.cutHoles = function(cut){
+	return this.cutTiles(cut)[1];
+};
+
+View.prototype.cutTiles = function(cut){
+	this.cut_tiles = this.cut_tiles || {};
+	if(this.cut_tiles[cut]) return this.cut_tiles[cut];
+	var canvas = document.createElement('canvas'), c = canvas.getContext('2d');
+	var holes = document.createElement('canvas'), h = holes.getContext('2d');
+	this.cut_tiles[cut] = [canvas, holes];
+	canvas.width = canvas.height = holes.width = holes.height = TILE;
+	c.drawImage(this.images.dirt, 0, 0, TILE, TILE);
+	//with one corner gone the passage is as wide as any other
+	var size = cut & (cut - 1) ? 14 : 24;
+	for(var y = 0; y < TILE; y += 2)
+		for(var x = 0; x < TILE; x += 2){
+			var edge = size + ((x * 7 + y * 13) % 5 < 2 ? 2 : 0), r = TILE - 2 - x, b = TILE - 2 - y;
+			if(cut & 1 && x + y < edge || cut & 2 && r + y < edge || cut & 4 && r + b < edge || cut & 8 && x + b < edge){
+				c.clearRect(x, y, 2, 2);
+				h.fillRect(x, y, 2, 2);
+			}
+		}
+	c.globalCompositeOperation = 'destination-over';
+	c.drawImage(this.images.tunnel, 0, 0, TILE, TILE);
+	return this.cut_tiles[cut];
 };
 
 View.prototype.placeOf = function(tile){
@@ -231,6 +301,11 @@ View.prototype.positions = function(time){
 	}
 	var s = this.spider;
 	if(s) out.spider = [s.px + (s.x - s.px) * part, s.py + (s.y - s.py) * part];
+	out.bugs = this.bugs.map(function(bug){
+		return [bug.px + (bug.x - bug.px) * part, bug.py + (bug.y - bug.py) * part];
+	});
+	//the time in the game that belongs to this picture
+	if(this.now) out.tick = this.now.tick - (1 - part) * this.interval * Sim.TPS / 1000;
 	return out;
 };
 
@@ -255,10 +330,11 @@ View.prototype.keepInside = function(){
 };
 
 View.prototype.scroll = function(dx, dy){
-	this.follow = false;
+	var x = this.x, y = this.y;
 	this.x += dx / this.zoom;
 	this.y += dy / this.zoom;
 	this.keepInside();
+	if(this.x !== x || this.y !== y) this.follow = false;	//not when we are at the edge already
 };
 
 //zooms around a point on the screen, which stays where it is
@@ -288,6 +364,7 @@ View.prototype.toWorld = function(sx, sy){
 //the tile under a point on the screen, or -1 outside of this view
 View.prototype.tileAt = function(sx, sy){
 	var p = this.toWorld(sx, sy), area = VIEWS[this.view];
+	if(this.view !== 'surface' && p.y < area.y && p.y > area.y - 2 * TILE) p.y = area.y;	//the sky over the nest: the way out
 	if(p.x < area.x || p.y < area.y || p.x >= area.x + area.w || p.y >= area.y + area.h)
 		return -1;
 	return Math.floor(p.y / TILE) * W + Math.floor(p.x / TILE);
@@ -295,10 +372,18 @@ View.prototype.tileAt = function(sx, sy){
 
 //the closest ant of our own side to a point on the screen
 View.prototype.ownAntAt = function(sx, sy){
-	var p = this.toWorld(sx, sy), at = this.positions(performance.now()), best = null, distance = 40;
+	var side = this.now.side;
+	return this.antAt(sx, sy, 40, function(ant){ return ant.side === side && ant.role !== 1; });
+};
+
+//The closest ant to a point on the screen, no more than so many pixels of the
+//world away. only(ant) can rule ants out.
+View.prototype.antAt = function(sx, sy, distance, only){
+	var p = this.toWorld(sx, sy), at = this.positions(performance.now()), best = null, area = VIEWS[this.view];
 	for(var id in this.ants){
 		var ant = this.ants[id];
-		if(ant.side !== this.now.side || ant.role === 1 || ant.kind === Sim.QUEEN) continue;
+		if(at[id][1] + TILE / 2 < area.y || at[id][1] + TILE / 2 >= area.y + area.h) continue;
+		if(only && !only(ant)) continue;
 		var d = Math.hypot(at[id][0] + TILE / 2 - p.x, at[id][1] + TILE / 2 - p.y);
 		if(d < distance){
 			distance = d;
@@ -306,6 +391,17 @@ View.prototype.ownAntAt = function(sx, sy){
 		}
 	}
 	return best;
+};
+
+//The name of the creature at a point on the screen, or null
+View.prototype.creatureAt = function(sx, sy){
+	if(this.view !== 'surface') return null;
+	var p = this.toWorld(sx, sy), at = this.positions(performance.now()), found = null;
+	function near(place, reach){ return Math.hypot(place[0] + TILE / 2 - p.x, place[1] + TILE / 2 - p.y) < reach; }
+	this.bugs.forEach(function(bug, i){
+		if(near(at.bugs[i], bug.kind === Sim.ANT_LION ? 44 : 28)) found = ['', 'caterpillar', 'sowbug', 'antlion'][bug.kind];
+	});
+	return this.spider && near(at.spider, 40) ? 'spider' : found;
 };
 
 /*
@@ -324,6 +420,11 @@ View.prototype.render = function(){
 		this.y += (at[me.id][1] + TILE / 2 - this.y) * 0.12;
 	}
 	this.keepInside();
+
+	//the water rises and falls smoothly, also between two rows
+	var most = Math.min(200, time - (this.drawn_at || time)) / 1000 * Sim.TPS / Sim.RISE * 1.3, rows = this.now.water - this.level;
+	this.drawn_at = time;
+	this.level = Math.abs(rows) > 2 ? this.now.water : this.level + Math.max(-most, Math.min(most, rows));
 
 	c.setTransform(1, 0, 0, 1, 0, 0);
 	c.fillStyle = '#1b120b';
@@ -345,10 +446,16 @@ View.prototype.render = function(){
 	c.drawImage(ground.canvas, area.x * k, area.y * k, area.w * k, area.h * k, area.x, area.y, area.w, area.h);
 	c.imageSmoothingEnabled = this.zoom < 1;		//big pixels when close
 
-	if(this.view === 'surface' && this.show_scent){
-		c.fillStyle = '#ffe14d';
+	if(this.view === 'surface')
+		this.bugs.forEach(function(bug){
+			if(bug.kind === Sim.ANT_LION) Critters.drawPit(c, bug, bug.x + TILE / 2, bug.y + TILE / 2, time);
+		});
+
+	//yellow: the way to food. Red: alarm
+	if(this.view === 'surface' && (this.show_scent || this.now.alarm)){
 		for(i = 0; i < this.scent.length; i += 2){
-			c.globalAlpha = Math.min(0.55, 0.08 + this.scent[i + 1] / 350);
+			c.fillStyle = this.scent[i + 1] < 0 ? '#ff3b20' : '#ffe14d';
+			c.globalAlpha = Math.min(0.55, 0.08 + Math.abs(this.scent[i + 1]) / 350);
 			c.fillRect(this.scent[i] % W * TILE, Math.floor(this.scent[i] / W) * TILE, TILE, TILE);
 		}
 		c.globalAlpha = 1;
@@ -375,6 +482,11 @@ View.prototype.render = function(){
 			c.arc(ex + TILE / 2, ey + TILE / 2, 20, 0, 2 * Math.PI);
 			c.stroke();
 			c.globalAlpha = 1;
+			var closed = view.terrain[e[1]];
+			if(closed >= Sim.GROUNDS + Sim.PLANTS){		//somebody put a rock on it
+				var stone = view.house ? Critters.floor(closed, 1, 1) : images['t' + closed];
+				c.drawImage(stone, 4, 4, 24, 24, ex + 1, ey + 1, 30, 30);
+			}
 		} else if(view.placeOf(e[2]) === view.view){
 			//daylight falls in
 			var bx = e[2] % W * TILE + TILE / 2, by = Math.floor(e[2] / W) * TILE;
@@ -405,6 +517,22 @@ View.prototype.render = function(){
 		c.globalAlpha = 1;
 	}
 
+	//what lies in the nest until somebody carries it out
+	(this.now.corpses || []).forEach(function(corpse){
+		var by = corpse[2] && view.ants[corpse[2]], place = [corpse[0] % W * TILE, Math.floor(corpse[0] / W) * TILE];
+		if(by){
+			var jaws = view.jaws(by);
+			place = [at[by.id][0] + jaws[0], at[by.id][1] + jaws[1]];
+		}
+		if(visible(place[0], place[1], 1))
+			view.drawDead({x: place[0], y: place[1], ant: {id: corpse[0], side: corpse[1] & 1, kind: corpse[1] >> 1, role: 0}}, 0);
+	});
+	//dead ants, on their backs
+	this.dead = this.dead.filter(function(dead){ return time - dead.time < 9000; });
+	this.dead.forEach(function(dead){
+		if(visible(dead.x, dead.y, 1)) view.drawDead(dead, time);
+	});
+
 	var names = {};
 	this.now.players.forEach(function(player){ names[player.ant] = player; });
 	var crowd = [], id;
@@ -413,7 +541,28 @@ View.prototype.render = function(){
 	//queens at the bottom, yellow ants on top
 	crowd.sort(function(a, b){ return (a.role === 1) - (b.role === 1) || (b.kind === Sim.QUEEN) - (a.kind === Sim.QUEEN) || a.id - b.id; });
 	crowd.forEach(function(ant){ view.drawAnt(ant, at[ant.id], time, me && ant.id === me.id); });
-	if(this.spider && this.view === 'surface') this.drawSpider(at.spider, time);
+	this.now.players.forEach(function(player){
+		var ant = player.holds && view.ants[player.ant];
+		if(!ant || !visible(at[ant.id][0], at[ant.id][1], 1)) return;
+		var jaws = view.jaws(ant);
+		Critters.drawHeld(c, player.holds, at[ant.id][0] + TILE / 2 + jaws[0], at[ant.id][1] + TILE / 2 + jaws[1]);
+	});
+	(this.now.carried || []).forEach(function(pair){
+		var ant = view.ants[pair[0]];
+		if(!ant || !visible(at[ant.id][0], at[ant.id][1], 1)) return;
+		var jaws = view.jaws(ant);
+		view.drawBrood(at[ant.id][0] + jaws[0], at[ant.id][1] + jaws[1], pair[1], -1);
+	});
+	if(this.view === 'surface'){
+		this.bugs.forEach(function(bug, i){
+			if(bug.kind !== Sim.ANT_LION && visible(at.bugs[i][0], at.bugs[i][1], 3))
+				Critters.drawBug(c, bug, at.bugs[i][0] + TILE / 2, at.bugs[i][1] + TILE / 2, time);
+		});
+		if(this.spider) Critters.drawSpider(c, this.spider, at.spider[0] + TILE / 2, at.spider[1] + TILE / 2, time);
+	} else {
+		if(this.level) this.drawWater(x0, x1, time);
+		if(this.now.event && this.now.event.kind === 'rain' && at.tick > this.now.event.from) this.drawTrickle(time);
+	}
 
 	crowd.forEach(function(ant){
 		var player = names[ant.id];
@@ -426,10 +575,129 @@ View.prototype.render = function(){
 		c.strokeText(player.name, at[ant.id][0] + TILE / 2, at[ant.id][1] - 5);
 		c.fillText(player.name, at[ant.id][0] + TILE / 2, at[ant.id][1] - 5);
 	});
+	if(this.now.event && this.view === 'surface') this.drawEvent(this.now.event, at.tick, time);
+};
+
+//feet, the mower, rain and bug spray
+View.prototype.drawEvent = function(event, tick, time){
+	var c = this.context, area = VIEWS.surface;
+	if(event.kind === 'rain'){
+		//clouds gather, then it rains
+		var strength = Math.max(0, Math.min(1, (tick - event.from) / 40 + 0.25)) * Math.max(0, Math.min(1, (event.until - tick) / 40));
+		c.setTransform(1, 0, 0, 1, 0, 0);
+		Critters.drawRain(c, this.canvas.width, this.canvas.height, strength, time);
+		return;
+	}
+	c.save();
+	c.beginPath();
+	c.rect(area.x, area.y, area.w, area.h);
+	c.clip();
+	if(event.kind === 'feet') Critters.drawFeet(c, event, tick);
+	if(event.kind === 'mower') Critters.drawMower(c, event, tick, time);
+	if(event.kind === 'spray') Critters.drawSpray(c, event, tick, time);
+	c.restore();
+};
+
+//The flooded part of a nest. All that is dug is one picture in the color of the
+//water, of which the part below the surface is shown.
+View.prototype.drawWater = function(x0, x1, time){
+	var c = this.context, area = VIEWS[this.view], sheets = this.pools(), top = 2 * H * TILE - this.level * TILE - area.y, x, i;
+	var bottom = area.h - top, wave = 8;
+	if(bottom <= 0) return;
+	c.globalAlpha = 0.62;
+	c.drawImage(sheets[0], 0, top, area.w, bottom, area.x, area.y + top, area.w, bottom);
+	c.globalAlpha = 0.9;
+	for(x = Math.floor((x0 * TILE - area.x) / wave) * wave; x < (x1 + 1) * TILE - area.x; x += wave){
+		var y = Math.round(top + Math.sin(time / 420 + x / 26) * 1.6 + Math.sin(time / 270 - x / 15));
+		if(x >= 0 && y >= 0 && y < area.h - 4) c.drawImage(sheets[1], x, y, wave, 3, area.x + x, area.y + y, wave, 3);
+	}
+	//bubbles
+	c.globalAlpha = 0.55;
+	for(i = 0; i < 26; i++){
+		var up = (time / (2600 + i * 90) + i * 0.37) % 1, bx = (i * 397 + Math.floor(time / (2600 + i * 90) + i * 0.37) * 211) % area.w, by = area.h - up * bottom;
+		if(by > top + 6) c.drawImage(sheets[1], bx, by, 3, 3, area.x + bx, area.y + by, 3, 3);
+	}
+	c.globalAlpha = 1;
+};
+
+//rain runs down the walls of the way in
+View.prototype.drawTrickle = function(time){
+	var c = this.context, view = this;
+	c.fillStyle = '#9cc4f0';
+	this.entrances.forEach(function(e){
+		if(view.placeOf(e[2]) !== view.view) return;
+		var x = e[2] % W, y = Math.floor(e[2] / W), step = 0;
+		//down the passage, until it ends or meets the water
+		for(; step < H && y < 2 * H - view.level; step++){
+			for(var i = 0; i < 3; i++){
+				var part = (time / 520 + i / 3 + step * 0.21) % 1;
+				c.globalAlpha = 0.75;
+				c.fillRect(x * TILE + 7 + (i * 11 + step * 5) % 18, y * TILE + Math.floor(part * 26), 2, 6);
+			}
+			var next = [0, -1, 1].filter(function(dx){ return view.terrain[(y + 1) * W + x + dx]; });
+			if(!next.length) break;
+			x += next[0];
+			y++;
+		}
+	});
+	c.globalAlpha = 1;
+};
+
+//Everything that is dug in this nest, once in blue and once in a lighter blue
+View.prototype.pools = function(){
+	var pool = this.pool = this.pool || {};
+	if(pool.of === this.terrain && pool.view === this.view) return pool.sheets;
+	var area = VIEWS[this.view], left = area.x / TILE, view = this;
+	pool.of = this.terrain;
+	pool.view = this.view;
+	pool.sheets = pool.sheets || [0, 1].map(function(){
+		var canvas = document.createElement('canvas');
+		canvas.width = area.w;
+		canvas.height = area.h;
+		return canvas;
+	});
+	pool.sheets.forEach(function(canvas, n){
+		var c = canvas.getContext('2d');
+		c.globalCompositeOperation = 'source-over';
+		c.clearRect(0, 0, area.w, area.h);
+		for(var y = 0; y < H; y++)
+			for(var x = 0; x < W / 2; x++){
+				var i = (H + y) * W + left + x, cut = !view.terrain[i] && view.cuts(i);
+				if(view.terrain[i]) c.fillRect(x * TILE, y * TILE, TILE, TILE);
+				else if(cut) c.drawImage(view.cutHoles(cut), x * TILE, y * TILE);
+			}
+		c.globalCompositeOperation = 'source-in';
+		var deep = c.createLinearGradient(0, area.h / 2, 0, area.h);
+		deep.addColorStop(0, n ? '#cfe6ff' : '#4d8fd8');
+		deep.addColorStop(1, n ? '#cfe6ff' : '#1f4a96');
+		c.fillStyle = deep;
+		c.fillRect(0, 0, area.w, area.h);
+		c.fillStyle = '#000';
+	});
+	return pool.sheets;
+};
+
+//where the jaws of an ant are, from its middle
+View.prototype.jaws = function(ant){
+	var size = ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.WORKER ? 32 : 40, reach = size * (ant.dir < 4 ? 0.46 : 0.36);
+	return [[0, 0, 1, -1, -1, 1, -1, 1][ant.dir] * reach, [-1, 1, 0, 0, -1, -1, 1, 1][ant.dir] * reach];
+};
+
+View.prototype.drawDead = function(dead, time){
+	var c = this.context, images = this.images, ant = dead.ant, age = (time - dead.time) / 9000;
+	var sheet = !dead.time && dead.time !== undefined ? images.black : ant.role === 1 ? (ant.side ? images.orange : images.yellow) : ant.side ? images.red : this.view === 'surface' ? images.black : images.black_under;
+	var size = ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.WORKER ? 32 : 40;
+	c.save();
+	c.globalAlpha = 0.6 * (1 - age);
+	c.translate(dead.x + TILE / 2, dead.y + TILE / 2);
+	c.rotate(ant.id % 7);
+	c.scale(1, 0.7);
+	c.drawImage(sheet, 32, 0, 32, 32, -size / 2, -size / 2, size, size);
+	c.restore();
 };
 
 View.prototype.drawAnt = function(ant, at, time, mine){
-	var c = this.context, images = this.images, size = ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.SOLDIER ? 40 : 32;
+	var c = this.context, images = this.images, size = ant.kind === Sim.QUEEN ? 64 : ant.kind === Sim.WORKER ? 32 : 40;
 	var middle_x = at[0] + TILE / 2, middle_y = at[1] + TILE / 2, sheet;
 	if(ant.role === 1)
 		sheet = ant.side ? images.orange : images.yellow;
@@ -444,7 +712,7 @@ View.prototype.drawAnt = function(ant, at, time, mine){
 		c.arc(middle_x, middle_y, 21, 0, 2 * Math.PI);
 		c.stroke();
 		c.globalAlpha = 1;
-	} else if(ant.role === 2 && ant.side === this.now.side || this.exchange && ant.side === this.now.side && ant.kind !== Sim.QUEEN && ant.role !== 1){
+	} else if(ant.role === 2 && ant.side === this.now.side || this.exchange && ant.side === this.now.side && ant.role !== 1){
 		c.fillStyle = 'rgba(255,255,60,0.28)';
 		c.beginPath();
 		c.arc(middle_x, middle_y, 16, 0, 2 * Math.PI);
@@ -457,10 +725,25 @@ View.prototype.drawAnt = function(ant, at, time, mine){
 	}
 	var sx = ant.dir % 4 * 32, sy = ant.dir < 4 ? 0 : 32;
 	c.drawImage(sheet, sx, sy, 32, 32, middle_x - size / 2, middle_y - size / 2, size, size);
+	if(ant.kind === Sim.BREEDER || ant.kind === Sim.QUEEN && this.now.landing && ant.role === 1){
+		//wings, folded over the back
+		c.save();
+		c.translate(middle_x, middle_y);
+		c.rotate([-90, 90, 0, 180, -135, -45, 135, 45][ant.dir] * Math.PI / 180);
+		c.fillStyle = 'rgba(226,236,255,0.62)';
+		c.strokeStyle = 'rgba(90,100,130,0.8)';
+		c.lineWidth = 1;
+		for(var wing = -1; wing <= 1; wing += 2){
+			c.beginPath();
+			c.ellipse(-size * 0.2, wing * size * 0.13, size * 0.34, size * 0.1, wing * 0.18, 0, 2 * Math.PI);
+			c.fill();
+			c.stroke();
+		}
+		c.restore();
+	}
 	if(ant.food){
-		//between the jaws: N S E W NW NE SW SE
-		var reach = size * (ant.dir < 4 ? 0.46 : 0.36);
-		Food.drawBite(c, middle_x + [0, 0, 1, -1, -1, 1, -1, 1][ant.dir] * reach, middle_y + [-1, 1, 0, 0, -1, -1, 1, 1][ant.dir] * reach);
+		var jaws = this.jaws(ant);
+		Food.drawBite(c, middle_x + jaws[0], middle_y + jaws[1]);
 	}
 };
 
@@ -468,7 +751,8 @@ View.prototype.drawBrood = function(x, y, stage, seed){
 	//egg, larva, pupa
 	var c = this.context, w = 3 + stage * 1.6, h = 4.5 + stage * 2.2;
 	c.save();
-	c.translate(x + 10 + seed % 5 * 3, y + 10 + seed % 3 * 5);
+	if(seed < 0) c.translate(x + TILE / 2, y + TILE / 2);		//between the jaws of a nurse
+	else c.translate(x + 10 + seed % 5 * 3, y + 10 + seed % 3 * 5);
 	c.rotate(seed % 7 * 0.5);
 	c.beginPath();
 	c.ellipse(0, 0, w, h, 0, 0, 2 * Math.PI);
@@ -477,37 +761,6 @@ View.prototype.drawBrood = function(x, y, stage, seed){
 	c.lineWidth = 1;
 	c.strokeStyle = '#6d5a3a';
 	c.stroke();
-	c.restore();
-};
-
-View.prototype.drawSpider = function(at, time){
-	var c = this.context, spider = this.spider;
-	var angle = [-90, 90, 0, 180, -135, -45, 135, 45][spider.dir] * Math.PI / 180;
-	c.save();
-	c.translate(at[0] + TILE / 2, at[1] + TILE / 2);
-	c.rotate(angle);
-	c.lineCap = 'round';
-	c.strokeStyle = '#1d130c';
-	c.lineWidth = 3;
-	for(var side = -1; side <= 1; side += 2)
-		for(var leg = 0; leg < 4; leg++){
-			var swing = spider.rest ? 0 : Math.sin(time / 70 + leg * 1.7 + side) * 4;
-			var out = -20 + leg * 14 + swing;
-			c.beginPath();
-			c.moveTo(-4 + leg * 4, 0);
-			c.lineTo(out * 0.7, side * 19);
-			c.lineTo(out * 1.35, side * 33);
-			c.stroke();
-		}
-	c.fillStyle = '#33221a';
-	c.beginPath(); c.ellipse(-13, 0, 16, 13, 0, 0, 2 * Math.PI); c.fill();
-	c.fillStyle = '#4b3324';
-	c.beginPath(); c.ellipse(-15, 0, 9, 6, 0, 0, 2 * Math.PI); c.fill();
-	c.fillStyle = '#2a1b13';
-	c.beginPath(); c.ellipse(7, 0, 10, 9, 0, 0, 2 * Math.PI); c.fill();
-	c.fillStyle = '#e8e2d0';
-	c.fillRect(12, -5, 3, 3);
-	c.fillRect(12, 2, 3, 3);
 	c.restore();
 };
 
@@ -522,7 +775,7 @@ View.prototype.drawMap = function(canvas){
 		c.fillStyle = color;
 		c.fillRect(tile % W * k - (size - k) / 2, Math.floor(tile / W) * k - (size - k) / 2, size, size);
 	}
-	c.fillStyle = '#7a4a1e';
+	c.fillStyle = this.house ? '#b9b8ae' : '#7a4a1e';
 	c.fillRect(0, 0, canvas.width, H * k);
 	c.fillStyle = '#54300f';
 	c.fillRect(0, H * k, canvas.width, H * k);
@@ -536,8 +789,26 @@ View.prototype.drawMap = function(canvas){
 		var ant = this.ants[id];
 		if(ant.role === 1) continue;
 		var tile = Math.floor((ant.y + 16) / TILE) * W + Math.floor((ant.x + 16) / TILE);
-		dot(tile, ant.side ? '#ff5a4a' : tile < LAYER ? '#000' : '#9a8f86', ant.kind === Sim.QUEEN ? k + 3 : k);
+		//as in SimAnt: ants that carry food have another color
+		dot(tile, ant.side ? (ant.food ? '#ff9c2a' : '#ff5a4a') : ant.food ? '#7be07b' : tile < LAYER ? '#000' : '#9a8f86', ant.kind === Sim.QUEEN ? k + 3 : k);
 	}
+	if(this.now.water){
+		c.fillStyle = 'rgba(80,140,230,0.45)';
+		c.fillRect(0, (2 * H - this.now.water) * k, canvas.width, this.now.water * k);
+	}
+	this.bugs.forEach(function(bug){
+		var tile = Math.floor((bug.y + 16) / TILE) * W + Math.floor((bug.x + 16) / TILE);
+		dot(tile, ['', '#5dff3a', '#8fd0ff', '#fff'][bug.kind], k + 2);
+	});
+	var event = this.now.event, tick = this.now.tick, mower = event && event.kind === 'mower' && Sim.mowerAt(event, tick);
+	c.fillStyle = 'rgba(255,60,40,0.55)';
+	if(mower)
+		c.fillRect(mower[0] * k, mower[1] * k, Sim.MOWER_LENGTH * k, Sim.MOWER_W * k);
+	if(event && event.kind === 'feet')
+		event.steps.forEach(function(step){
+			if(tick > step[2] - Sim.SHADOW && tick < step[2] + Sim.FOOT_DOWN)
+				c.fillRect(step[0] * k, step[1] * k, (event.turned ? Sim.FOOT_H : Sim.FOOT_W) * k, Math.min(H - step[1], event.turned ? Sim.FOOT_W : Sim.FOOT_H) * k);
+		});
 	if(this.spider) dot(Math.floor(this.spider.y / TILE) * W + Math.floor(this.spider.x / TILE), '#f0f', k + 2);
 	if(this.now.you) dot(this.now.you.at, '#ff0', k + 2);
 	c.strokeStyle = '#fff';
