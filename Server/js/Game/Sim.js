@@ -1973,7 +1973,9 @@ Sim.prototype.command = function(id, command){
 		}
 		break;
 	case 'act':
-		if(ant && tile >= 0){
+		if(ant && command.through){
+			this.goThrough(ant);
+		} else if(ant && tile >= 0){
 			ant.breakout = -1;
 			ant.hole = false;
 			ant.task = ant.prey = null;
@@ -2101,6 +2103,30 @@ Sim.prototype.wayThrough = function(ant, tile){
 		}
 	});
 	return best >= 0 && (!grass || least <= 2 || own >= MAX_ENTRANCES) ? best : tile;
+};
+
+//The buttons Exit and Enter, and the sky over a nest: out by the closest way, or
+//home. With whatever the ant carries.
+Sim.prototype.goThrough = function(ant){
+	var start = ant.next >= 0 ? ant.next : ant.at, inside = under(start), sim = this, best = null;
+	ant.act = ant.breakout = -1;
+	ant.hole = ant.digs = false;
+	ant.path = ant.task = ant.prey = null;
+	ant.work = 0;
+	if(ant.kind === QUEEN)
+		return this.tell(ant.player, 'The queen stays in the nest.');
+	this.entrances.forEach(function(e){
+		var hole = inside ? e.bottom : e.top;
+		if(inside ? nestOf(hole) !== nestOf(start) : e.side !== ant.side) return;
+		var path = sim.findPath(start, hole);
+		//one with a rock on it only when there is no other
+		var cost = path ? path.length + (sim.blocked(e.top) || sim.blocked(e.bottom) ? 1000 : 0) : Infinity;
+		if(path && (!best || cost < best.cost)) best = {cost: cost, path: path, hole: hole};
+	});
+	if(!best)
+		return this.tell(ant.player, inside ? 'There is no way out. Double-click the grass at the top of the nest to dig one.' : 'There is no way to your nest.');
+	ant.path = best.path;
+	ant.act = best.hole;
 };
 
 //Double clicks that mean something other than walking there: another ant, a

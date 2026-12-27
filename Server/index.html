@@ -127,7 +127,7 @@
 					<button class="button" data-tool="antlion">Ant lion</button>
 					<button class="button" data-tool="rock">Rock</button>
 					<button class="button" data-tool="boulder">Boulder</button>
-					<button class="button" data-tool="clear">Clear / dig</button>
+					<button class="button" data-tool="clear">Clear /&nbsp;dig</button>
 					<button class="button" data-tool="fill">Fill tunnel</button>
 					<button class="button" data-tool="trail">Food trail</button>
 					<button class="button" data-tool="alarm">Alarm scent</button>
@@ -145,6 +145,7 @@
 						<button id="release" class="button" title="Send your followers back to work (4)" disabled>Release</button>
 					</div>
 					<div id="game_more" class="more" hidden>
+						<button id="dig_hole" class="button" title="Dig a new entrance to your nest, right where you are">Dig hole</button>
 						<button id="alarm" class="button" title="Leave alarm scent behind you: ants that smell it stay there and fight (0)">Alarm</button>
 						<button id="scent" class="button" title="Show the trails to food">Scent</button>
 						<button id="pause" class="button" title="Pause (P)">Pause</button>
@@ -155,9 +156,10 @@
 					</div>
 					<button id="ants_button" class="button opens" title="Ants that follow you" aria-expanded="false" aria-controls="ants_more">Recruit</button>
 					<button id="attack" class="button" title="Send your followers into the other nest" hidden>Attack!</button>
-					<button id="dig_hole" class="button" title="Dig a new entrance to your nest, right where you are">Dig hole</button>
+					<button id="door" class="button" title="Go home into your nest">Enter Nest</button>
+					<button id="put_down" class="button" title="Put down what you carry, right where you are" hidden>Put down</button>
 					<button id="eat" class="button" title="Eat what you carry or stand on, or let another ant feed you (E)">Eat</button>
-					<button id="more_button" class="button opens" title="Alarm, scent, pause, speed and the menu" aria-expanded="false" aria-controls="game_more">More</button>
+					<button id="more_button" class="button opens" title="Dig hole, alarm, scent, pause, speed and the menu" aria-expanded="false" aria-controls="game_more">More</button>
 				</div>
 			</div>
 		</div>
@@ -265,8 +267,8 @@
 					<li><b>Click</b> to walk there. <b>Hold</b> on an ant or a bug to see what it is and does.</li>
 					<li><b>Double-click food</b> (green balls, up to four on a heap) to pick one up. Double-click in your nest to put it down.</li>
 					<li><b>Hungry?</b> The Eat button, or a double-click on yourself, eats the food you carry. Without food, an ant next to you feeds you.</li>
-					<li><b>Double-click an entrance</b> to go in or out.</li>
-					<li><b>Double-click dirt</b> in a nest to dig a tunnel. Double-click the grass at the top of the nest to dig a new way out; next to a hole it leads you outside. Outside, <b>Dig hole</b> makes a new entrance where you stand.</li>
+					<li><b>Exit Nest</b>, the yellow button, leads you out, and <b>Enter Nest</b> back home. You can also double-click an entrance, or the sky over the nest.</li>
+					<li><b>Double-click dirt</b> in a nest to dig a tunnel. Double-click the grass at the top of the nest to dig a new way out; next to a hole it leads you outside. Outside, <b>Dig hole</b> under More makes a new entrance where you stand.</li>
 					<li><b>Double-click a small rock</b> to lift it. Press <b>Put down</b>, or double-click where you want it: around food, or on the entrance of the other nest. Nobody can move a <b>boulder</b>. The young in your nest can be carried too.</li>
 				</ul>
 				<p><b>Your colony</b></p>

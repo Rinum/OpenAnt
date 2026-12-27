@@ -18,6 +18,8 @@ var VIEWS = {
 	red: {x: W / 2 * TILE, y: H * TILE, w: W / 2 * TILE, h: H * TILE}
 };
 
+var SKY = 2 * TILE;		//over a nest: shows where the way out is, and leads there
+
 var FILES = {
 	black: 'images/ants/blackant.png',
 	yellow: 'images/ants/yellowant.png',
@@ -368,6 +370,7 @@ View.prototype.sees = function(place){
 View.prototype.keepInside = function(){
 	var area = VIEWS[this.view];
 	var half_w = this.canvas.width / 2 / this.zoom, half_h = this.canvas.height / 2 / this.zoom;
+	if(this.view !== 'surface') area = {x: area.x, y: area.y - SKY, w: area.w, h: area.h + SKY};
 	this.x = area.w <= 2 * half_w ? area.x + area.w / 2 : Math.max(area.x + half_w, Math.min(area.x + area.w - half_w, this.x));
 	this.y = area.h <= 2 * half_h ? area.y + area.h / 2 : Math.max(area.y + half_h, Math.min(area.y + area.h - half_h, this.y));
 };
@@ -409,7 +412,6 @@ View.prototype.toWorld = function(sx, sy){
 //the tile under a point on the screen, or -1 outside of this view
 View.prototype.tileAt = function(sx, sy){
 	var p = this.toWorld(sx, sy), area = VIEWS[this.view];
-	if(this.view !== 'surface' && p.y < area.y && p.y > area.y - 2 * TILE) p.y = area.y;	//the sky over the nest: the way out
 	if(p.x < area.x || p.y < area.y || p.x >= area.x + area.w || p.y >= area.y + area.h)
 		return -1;
 	return Math.floor(p.y / TILE) * W + Math.floor(p.x / TILE);
@@ -423,6 +425,10 @@ View.prototype.ownAntAt = function(sx, sy){
 
 //The closest ant to a point on the screen, no more than so many pixels of the
 //world away. only(ant) can rule ants out.
+View.prototype.inSky = function(sx, sy){
+	return this.view !== 'surface' && this.toWorld(sx, sy).y < VIEWS[this.view].y;
+};
+
 View.prototype.antAt = function(sx, sy, distance, only){
 	var p = this.toWorld(sx, sy), at = this.positions(performance.now()), best = null, area = VIEWS[this.view];
 	for(var id in this.ants){
@@ -513,6 +519,8 @@ View.prototype.render = function(){
 		}
 		c.globalAlpha = 1;
 	}
+
+	if(this.view !== 'surface' && from.y < area.y) this.drawSky(from, to);
 
 	//grass on top of the nest, to show where the way out is
 	if(this.view !== 'surface' && y0 * TILE <= area.y)
@@ -669,6 +677,44 @@ View.prototype.drawEvent = function(event, tick, time){
 	if(event.kind === 'mower') Mower.draw(c, event, tick, time, this.zoom);
 	if(event.kind === 'spray') Critters.drawSpray(c, event, tick, time);
 	c.restore();
+};
+
+//The sky over a nest, in steps as in old games, with blades of grass before it.
+View.prototype.drawSky = function(from, to){
+	var c = this.context, area = VIEWS[this.view], x0 = Math.max(from.x, area.x), x1 = Math.min(to.x, area.x + area.w), wide = x1 - x0;
+	var rain = this.now.event && this.now.event.kind === 'rain', step = 8, i, x;
+	var high = this.house ? [176, 150, 112] : rain ? [112, 126, 140] : [104, 168, 222], low = this.house ? [214, 194, 158] : rain ? [170, 181, 190] : [196, 227, 246];
+	for(i = Math.ceil((area.y - from.y) / step); i > 0; i--){
+		var part = Math.max(0, 1 - i * step / SKY);
+		c.fillStyle = 'rgb(' + high.map(function(h, k){ return Math.round(h + (low[k] - h) * part); }).join(',') + ')';
+		c.fillRect(x0, area.y - i * step, wide, step + 0.5);
+	}
+	if(!this.house){
+		c.fillStyle = rain ? '#8f9ba6' : '#eef8ff';
+		for(i = 0; i < 6; i++){
+			x = area.x + 60 + i * 176 + i * i * 7 % 40;
+			var y = area.y - SKY + 10 + i * 13 % 18;
+			c.fillRect(x, y + 4, 44, 4);
+			c.fillRect(x + 6, y, 22, 4);
+			c.fillRect(x + 14, y + 8, 38, 4);
+		}
+		for(x = Math.floor(x0 / 4) * 4; x < x1; x += 4){
+			if(this.terrain[H * W + Math.floor(x / TILE)]) continue;		//an entrance
+			var blade = 3 + x / 4 * 7919 % 11 % 8;
+			c.fillStyle = x / 4 * 31 % 3 ? '#4d6b22' : '#6d8f35';
+			c.fillRect(x, area.y - blade, 2, blade);
+		}
+	}
+	//only for who can use it
+	if(this.hint && this.now.you && this.placeOf(this.now.you.at) === this.view){
+		var size = Math.min(14 / this.zoom, SKY / 3);
+		c.font = 'bold ' + size + 'px Arial, sans-serif';
+		c.textAlign = 'center';
+		c.textBaseline = 'middle';
+		c.fillStyle = this.house ? '#3c2c14' : '#12304a';
+		c.fillText(this.hint, (x0 + x1) / 2, area.y - SKY * 0.42);
+		c.textBaseline = 'alphabetic';
+	}
 };
 
 //The flooded part of a nest. All that is dug is one picture in the color of the
