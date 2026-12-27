@@ -1416,11 +1416,11 @@ Sim.prototype.runTask = function(ant){
 		ant.holds = 'rock';
 		this.fields_stale = true;
 		this.version.map++;
-		this.tell(ant.player, 'You picked up a rock. Double-click where you want it, even on an entrance.');
+		this.tell(ant.player, 'You picked up a rock. Press Put down, or double-click where you want it, even on an entrance.');
 	} else if(task.what === 'drop' && apart(ant.at, tile) <= 1){
-		var taken = this.first[tile] >= 0 || this.ants.some(function(a){ return a.at === tile || a.next === tile; });
-		if(taken || this.food[tile] || this.terrain[tile] >= FIRST_ROCK || this.pitAt(tile)){
-			this.tell(ant.player, 'Something is in the way there.');
+		tile = this.rockPlace(ant, tile);
+		if(tile < 0){
+			this.tell(ant.player, 'There is no room for a rock here.');
 			return;
 		}
 		this.terrain[tile] = PEBBLE;
@@ -1433,7 +1433,38 @@ Sim.prototype.runTask = function(ant){
 			sim.say(e.side, e.side === ant.side ? 'You closed your own entrance.' : 'Somebody put a rock on your entrance!');
 			if(e.side !== ant.side) sim.say(ant.side, 'You closed the entrance. It will take them a while to clear it.');
 		});
+		//it was put down right here: step off it
+		if(tile === ant.at && this.link[tile] < 0) this.walkTo(ant, this.stepAside(ant.at));
 	}
+};
+
+//A tile next to this one that an ant can go to, or -1
+Sim.prototype.stepAside = function(tile){
+	for(var d = 0; d < 8; d++){
+		var n = this.step(tile, d);
+		if(n >= 0 && !this.pitAt(n)) return n;
+	}
+	return -1;
+};
+
+//Where an ant can put its rock: on the tile it was told, next to it or right
+//where it stands, or else on the closest one around it. -1: nowhere
+Sim.prototype.rockPlace = function(ant, tile){
+	var sim = this, best = -1, least = Infinity;
+	function free(n){
+		if(sim.food[n] || sim.terrain[n] >= FIRST_ROCK || sim.pitAt(n)) return false;
+		if(sim.link[n] >= 0) return n === tile;		//ants can still get through there
+		return (n !== ant.at || sim.stepAside(n) >= 0) && !sim.ants.some(function(a){ return a !== ant && (a.at === n || a.next === n); });
+	}
+	if(free(tile)) return tile;
+	for(var d = 0; d < 8; d++){
+		var n = this.step(ant.at, d), far = n < 0 ? 0 : Math.hypot(xOf(n) - xOf(tile), yOf(n) - yOf(tile));
+		if(n >= 0 && far < least && free(n)){
+			best = n;
+			least = far;
+		}
+	}
+	return best;
 };
 
 //What a double click means depends on where it was.
@@ -1797,6 +1828,22 @@ Sim.prototype.command = function(id, command){
 			ant.hole = true;
 		}
 		break;
+	case 'put':		//down with what it carries, right where the ant is
+		if(ant && ant.holds){
+			tile = ant.next >= 0 ? ant.next : ant.at;
+			ant.breakout = -1;
+			ant.hole = false;
+			ant.task = ant.prey = null;
+			if(ant.holds === 'rock' && !under(tile)){
+				this.startTask(ant, tile, 0);
+			} else if(ant.holds !== 'rock' && !(under(tile) && nestOf(tile) === ant.side)){
+				this.tell(ant.player, 'The young can only be put down in your nest.');
+			} else {
+				this.send(ant, tile, false);
+				ant.act = tile;
+			}
+		}
+		break;
 	case 'eat':
 		if(ant)
 			this.eatSomething(ant);
@@ -1902,7 +1949,7 @@ Sim.prototype.startTask = function(ant, tile, id){
 		return true;
 	}
 	if(!under(tile) && ant.holds === 'rock')
-		return tile !== start ? go('drop', tile, true) : (this.tell(ant.player, 'Double-click next to you to put the rock there.'), true);
+		return go('drop', tile, true);
 	if(!under(tile) && !this.blocked(tile) && LIFT[this.terrain[tile]] !== undefined && !ant.food && !ant.holds)
 		return go('lift', tile, true);
 	var self = id === ant.id || tile === start, meal = self && ant.food && ant.energy < HUNGRY;

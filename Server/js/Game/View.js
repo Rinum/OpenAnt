@@ -23,7 +23,8 @@ var FILES = {
 	yellow: 'images/ants/yellowant.png',
 	nest: 'images/nest.png',
 	dirt: 'images/underground/underground1.png',
-	tunnel: 'images/underground/underground2.png'
+	tunnel: 'images/underground/underground2.png',
+	spider: 'images/spider_head.png'
 };
 var i;
 //in the order of the terrain numbers in Sim.js
@@ -131,6 +132,7 @@ View.prepare = function(images){
 	}) || images.yellow;
 	for(var t = Sim.GROUNDS + Sim.PLANTS; images['t' + t]; t++) images['rock' + t] = cutRock(images['t' + t]);
 	Food.prepare();
+	Spider.prepare(images.spider);
 	Critters.prepare();
 	Ants.prepare(images.yellow);
 	Soil.prepare(images);
@@ -225,6 +227,7 @@ View.prototype.take = function(snapshot, time){
 		if(last && moved.spider && Math.abs(moved.spider[0] - spider[0]) < 3 * TILE && Math.abs(moved.spider[1] - spider[1]) < 3 * TILE){
 			this.spider.px = moved.spider[0];
 			this.spider.py = moved.spider[1];
+			Ants.keep(this.spider, last);
 		}
 	} else {
 		this.spider = null;
@@ -436,6 +439,7 @@ View.prototype.render = function(){
 	c.setTransform(1, 0, 0, 1, 0, 0);
 	c.fillStyle = '#1b120b';
 	c.fillRect(0, 0, this.canvas.width, this.canvas.height);
+	if(this.spider) Ants.turn(this.spider, at.spider, seconds * 20);
 	for(i in this.ants) at[i] = Ants.move(this.ants[i], at[i], seconds, this.view !== 'surface');
 
 	//whole pixels, or lines show between the tiles
@@ -580,7 +584,7 @@ View.prototype.render = function(){
 			if(bug.kind !== Sim.ANT_LION && visible(at.bugs[i][0], at.bugs[i][1], 3))
 				Critters.drawBug(c, bug, at.bugs[i][0] + TILE / 2, at.bugs[i][1] + TILE / 2, time);
 		});
-		if(this.spider) Critters.drawSpider(c, this.spider, at.spider[0] + TILE / 2, at.spider[1] + TILE / 2, time);
+		if(this.spider) Spider.draw(c, this.spider, Math.round(at.spider[0] * this.zoom) / this.zoom + TILE / 2, Math.round(at.spider[1] * this.zoom) / this.zoom + TILE / 2);
 	} else {
 		if(this.level) this.drawWater(x0, x1, time);
 		if(this.now.event && this.now.event.kind === 'rain' && at.tick > this.now.event.from) this.drawTrickle(time);
@@ -746,6 +750,10 @@ View.prototype.drawAnt = function(ant, at, time, mine){
 	//whole dots on the screen, or the thin legs flicker
 	middle_x = Math.round(middle_x * this.zoom) / this.zoom;
 	middle_y = Math.round(middle_y * this.zoom) / this.zoom;
+	if(ant.food){		//between its jaws, so under them
+		var jaws = this.jaws(ant);
+		Food.drawBite(c, middle_x + jaws[0], middle_y + jaws[1]);
+	}
 	if(Ants.ready()) Ants.draw(c, ant, color, middle_x, middle_y, time);
 	else c.drawImage(images[color], ant.dir % 4 * 32, ant.dir < 4 ? 0 : 32, 32, 32, middle_x - size / 2, middle_y - size / 2, size, size);
 	if(ant.kind === Sim.BREEDER || ant.kind === Sim.QUEEN && this.now.landing && ant.role === 1){
@@ -763,10 +771,6 @@ View.prototype.drawAnt = function(ant, at, time, mine){
 			c.stroke();
 		}
 		c.restore();
-	}
-	if(ant.food){
-		var jaws = this.jaws(ant);
-		Food.drawBite(c, middle_x + jaws[0], middle_y + jaws[1]);
 	}
 };
 

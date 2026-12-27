@@ -1012,6 +1012,41 @@ tests['rocks can be carried, and close an entrance for a while'] = function(){
 	assert(!me.holds && sim.terrain[rock] === 9);
 };
 
+tests['a rock can be put down anywhere, also where the ant is'] = function(){
+	var here = 10 * W + 20, sim, me;
+	function holding(){
+		sim = outside(here);
+		me = sim.players.me.ant;
+		me.holds = 'rock';
+		sim.fields_stale = true;
+	}
+	function down(tile){
+		run(sim, 200, function(){ return !me.holds; });
+		assert(!me.holds, 'still has it');
+		if(tile !== undefined) assert.strictEqual(sim.terrain[tile], Sim.PEBBLE);
+		run(sim, 40);
+		assert(sim.passable(me.at), 'stands on it');
+		check(sim);
+	}
+	//on itself
+	holding(); order(sim, 'act', here); down(here);
+	//The first tap makes it walk there, the second one comes a bit later. Next to
+	//the ant and further away
+	[1, W + 1, 3, 5 * W].forEach(function(away){
+		[1, 4, 8, 12, 30].forEach(function(later){
+			holding(); order(sim, 'move', here + away); run(sim, later); order(sim, 'act', here + away); down(here + away);
+		});
+	});
+	//with the button, also while it walks
+	holding(); sim.command('me', {type: 'put'}); down(here);
+	holding(); order(sim, 'move', here + 9); run(sim, 9); sim.command('me', {type: 'put'}); down();
+	//food in the way: next to it
+	holding(); sim.putFood(here); order(sim, 'act', here); down();
+	assert(sim.food[here] && sim.terrain[here] < 9);
+	//it can walk on
+	order(sim, 'move', here + 6); run(sim, 200); assert.strictEqual(me.at, here + 6);
+};
+
 tests['three stones are carried away one by one'] = function(){
 	var sim = outside(10 * W + 20), me = sim.players.me.ant, rock = 10 * W + 22;
 	sim.terrain[rock] = 13;

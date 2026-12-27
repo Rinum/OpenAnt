@@ -654,7 +654,7 @@ GameController.prototype.bindPanel = function(){
 	});
 	click('auto_jobs', function(){ game.command({type: 'auto', what: 'jobs', on: !(view.now && view.now.auto[0])}); });
 	click('auto_caste', function(){ game.command({type: 'auto', what: 'caste', on: !(view.now && view.now.auto[1])}); });
-	click('dig_hole', function(){ game.command({type: 'dig'}); });
+	click('dig_hole', function(){ game.command({type: game.holds ? 'put' : 'dig'}); });
 	click('exchange', function(){ game.setExchange(!game.exchange); });
 	click('scent', function(){
 		view.show_scent = !view.show_scent;
@@ -923,6 +923,14 @@ GameController.prototype.drawPanel = function(snapshot){
 		(you.energy < 50 ? (you.food ? 'You are hungry: press Eat. ' : words('You are hungry: double-click on food to eat. ')) : '') +
 		(you.food ? 'Carrying food. ' : you.holds ? 'Carrying ' + (you.holds === 'rock' ? 'a rock. ' : 'the young. ') : '') +
 		(you.followers ? you.followers + ' following. ' : '') + (you.raiders ? you.raiders + ' attacking. ' : '');
+	//while it carries something this button puts it down
+	var holds = !!(you && you.holds), button = $('dig_hole');
+	if(holds !== !!this.holds){
+		this.holds = holds;
+		this.dig_title = this.dig_title || button.title;
+		button.textContent = holds ? 'Put down' : 'Dig hole';
+		button.title = holds ? 'Put down what you carry, right where you are' : this.dig_title;
+	}
 	$('attack').disabled = !you || !you.followers;
 	$('release').disabled = $('release_half').disabled = !you || !(you.followers || you.raiders);
 };
