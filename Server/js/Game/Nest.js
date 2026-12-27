@@ -61,18 +61,18 @@ Sim.prototype.roomNeeded = function(colony){
 	this.roomsOf(colony, 'brood').forEach(function(room){ cots += room.tiles.length; });
 	if(!cots)
 		return 'brood';
-	if(this.shelves(colony, true).length < 7)
+	if(!this.roomsOf(colony, 'food').length || this.shelves(colony, true).length < 4)
 		return 'food';
 	return colony.brood.length > cots * 1.6 ? 'brood' : null;
 };
 
-//The tiles where food belongs. free: only those that have none
+//The tiles where food belongs, on heaps. free: only those with room for more
 Sim.prototype.shelves = function(colony, free){
 	var out = [], sim = this, queen = colony.queen ? colony.queen.at : -1;
 	colony.rooms.forEach(function(room){
 		if(room.done && (room.kind === 'food' || room.kind === 'first'))
 			room.tiles.forEach(function(tile){
-				if(sim.terrain[tile] === TUNNEL && sim.link[tile] < 0 && !(free && (sim.food[tile] || tile === queen))) out.push(tile);
+				if(sim.terrain[tile] === TUNNEL && sim.link[tile] < 0 && !(free && (sim.food[tile] >= Sim.FULL || tile === queen))) out.push(tile);
 			});
 	});
 	return out;
@@ -91,6 +91,14 @@ Sim.prototype.updateRooms = function(colony){
 	all.forEach(function(tile){ colony.shelf[tile] = 1; });
 	shelves = shelves.filter(dry);
 	colony.spare = shelves.length;
+	//The chamber everything began in is on the way: a few heaps there, and the
+	//rest goes to the stores, as long as there is room in them
+	var stores = [];
+	this.roomsOf(colony, 'food').forEach(function(room){ if(room.done) stores = stores.concat(room.tiles); });
+	if(shelves.some(function(tile){ return stores.indexOf(tile) >= 0; })){
+		this.roomsOf(colony, 'first').forEach(function(room){ stores = stores.concat(room.tiles.slice(0, 4)); });
+		shelves = shelves.filter(function(tile){ return stores.indexOf(tile) >= 0; });
+	}
 	colony.messy = false;
 	var first = LAYER + colony.side * W / 2;
 	for(var y = 1; y < H - 1 && colony.spare; y++)
@@ -107,7 +115,7 @@ Sim.prototype.updateRooms = function(colony){
 		});
 		[2, 6, H].some(function(far){
 			for(i = LAYER + 5 * W; i < CELLS; i++)
-				if(sim.terrain[i] === TUNNEL && nestOf(i) === colony.side && !sim.food[i] && !taken[i] && dry(i) &&
+				if(sim.terrain[i] === TUNNEL && nestOf(i) === colony.side && sim.food[i] < Sim.FULL && !taken[i] && dry(i) &&
 						all.some(function(tile){ return apart(tile, i) <= far; })) shelves.push(i);
 			return shelves.length > 0;
 		});
@@ -166,7 +174,7 @@ Sim.prototype.runCarrier = function(ant, colony){
 	if(!under(ant.at)){
 		//the way back, for others to follow
 		colony.trail[ant.at] = Math.min(255, colony.trail[ant.at] + 60);
-	} else if(this.link[ant.at] < 0 && !this.food[ant.at] && way[ant.at] === 0 && way === colony.store){
+	} else if(this.link[ant.at] < 0 && this.food[ant.at] < Sim.FULL && way[ant.at] === 0 && way === colony.store){
 		this.putFood(ant.at);
 		ant.food = false;
 		if(!ant.tidy) colony.stats.gathered++;
@@ -324,6 +332,7 @@ Sim.prototype.runDigger = function(ant, colony){
 	if(ant.target < 0){
 		this.chooseDig(ant, colony);
 		if(ant.target < 0){
+			colony.dug = this.now;		//see assignJobs
 			this.runIdle(ant, colony, true);
 			return;
 		}

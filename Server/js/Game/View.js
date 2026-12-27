@@ -130,7 +130,9 @@ View.prepare = function(images){
 	images.orange = repaint(images.yellow, function(r, g, b, a){
 		return [Math.min(255, r * 1.15 + 20), g * 0.55, b * 0.35, a];
 	}) || images.yellow;
-	for(var t = Sim.GROUNDS + Sim.PLANTS; images['t' + t]; t++) images['rock' + t] = cutRock(images['t' + t]);
+	var rocks = {};
+	for(var t = Sim.GROUNDS + Sim.PLANTS; images['t' + t]; t++) rocks[t] = images['rock' + t] = cutRock(images['t' + t]);
+	Ground.prepare(images, rocks);
 	Food.prepare();
 	Spider.prepare(images.spider);
 	Critters.prepare();
@@ -161,7 +163,7 @@ View.prototype.reset = function(){
 	this.ants = {};			//by id, with their last place in px and py
 	this.terrain = null;
 	this.entrances = [];
-	this.food = [];
+	this.food = [];			//[tile, pieces]
 	this.scent = [];
 	this.dead = [];			//lie around for a while
 	this.bugs = [];
@@ -173,6 +175,7 @@ View.prototype.reset = function(){
 	this.view = 'surface';
 	this.zoom = 1;
 	this.x = this.y = 0;	//world pixel in the middle of the screen
+	this.waits = 0;			//from when on to follow again, see expect
 	this.follow = true;
 	this.exchange = false;
 	this.map_stale = true;
@@ -233,15 +236,13 @@ View.prototype.take = function(snapshot, time){
 		this.spider = null;
 	}
 	if(snapshot.terrain){
-		this.terrain = [];
-		for(var i = 0; i < snapshot.terrain.length; i++)
-			this.terrain.push(parseInt(snapshot.terrain[i], 16));
+		this.terrain = Sim.terrainOf(snapshot.terrain);
 		this.entrances = snapshot.entrances;
 		if(this.house !== !!snapshot.house) this.painted = null;
 		this.house = !!snapshot.house;
 		this.paintGround();
 	}
-	if(snapshot.food) this.food = snapshot.food;
+	if(snapshot.food) this.food = Sim.piles(snapshot.food);
 	if(snapshot.scent) this.scent = snapshot.scent;
 
 	//Go where the yellow ant goes. When it goes through an entrance in front of
@@ -274,7 +275,7 @@ View.prototype.paintGround = function(){
 		this.dug.height = H * TILE;
 	}
 	this.painted = this.painted || [];
-	var images = this.images, terrain = this.terrain, dug = this.dug.getContext('2d'), big = this.grounds[0], changed = [];
+	var terrain = this.terrain, dug = this.dug.getContext('2d'), big = this.grounds[0], changed = [], yard = [];
 	function isDug(x, y){ return x >= 0 && x < W && y < H && !!terrain[LAYER + y * W + x]; }
 	for(var i = 0; i < terrain.length; i++){
 		var t = terrain[i], tx = i % W, ty = Math.floor(i / W);
@@ -284,9 +285,25 @@ View.prototype.paintGround = function(){
 		}
 		if(this.painted[i] === t) continue;
 		this.painted[i] = t;
-		if(i < LAYER) big.context.drawImage(this.house ? Critters.floor(t, tx, ty) : images['t' + t], tx * TILE, ty * TILE, TILE, TILE);
+		if(i < LAYER && !this.house){
+			yard.push([tx, ty]);
+			continue;
+		}
+		if(i < LAYER) big.context.drawImage(Critters.floor(t, tx, ty), tx * TILE, ty * TILE, TILE, TILE);
 		else Soil.paint(isDug, tx, ty - H, H, big.context, tx * TILE, ty * TILE, dug);
 		changed.push([tx, ty]);
+	}
+	//Plants and boulders reach over the edge of their tiles
+	if(yard.length > 40){
+		Ground.paint(big.context, terrain, 0, 0, W - 1, H - 1);
+		for(i = 0; i < LAYER; i++) changed.push([i % W, Math.floor(i / W)]);
+	} else if(yard.length){
+		var fresh = {};
+		yard.forEach(function(at){
+			var x0 = Math.max(0, at[0] - Ground.FAR), x1 = Math.min(W - 1, at[0] + Ground.FAR), y0 = Math.max(0, at[1] - Ground.FAR), y1 = Math.min(H - 1, at[1] + Ground.FAR);
+			Ground.paint(big.context, terrain, x0, y0, x1, y1);
+			for(var y = y0; y <= y1; y++) for(var x = x0; x <= x1; x++) if(!fresh[y * W + x]) fresh[y * W + x] = changed.push([x, y]);
+		});
 	}
 	//Half the size of the one before, so every dot is the average of four. All at
 	//the end: taking turns with the painting is slow
@@ -324,11 +341,24 @@ View.prototype.positions = function(time){
 
 View.prototype.look = function(view, tile){
 	this.view = view;
+	this.waits = 0;
 	if(tile !== undefined && tile >= 0){
 		this.x = (tile % W + 0.5) * TILE;
 		this.y = (Math.floor(tile / W) + 0.5) * TILE;
 	}
 	this.keepInside();
+};
+
+//After an order to the yellow ant. When somebody has moved the map away from it,
+//the map stays, or it would slip away under the finger before the second click.
+//It goes along again once the ant walks into the picture.
+View.prototype.expect = function(){
+	if(!this.follow) this.waits = performance.now() + 600;
+};
+
+View.prototype.sees = function(place){
+	var half_w = this.canvas.width / 2 / this.zoom - TILE, half_h = this.canvas.height / 2 / this.zoom - TILE;
+	return this.place === this.view && Math.abs(place[0] + TILE / 2 - this.x) < half_w && Math.abs(place[1] + TILE / 2 - this.y) < half_h;
 };
 
 View.prototype.keepInside = function(){
@@ -343,7 +373,9 @@ View.prototype.scroll = function(dx, dy){
 	this.x += dx / this.zoom;
 	this.y += dy / this.zoom;
 	this.keepInside();
-	if(this.x !== x || this.y !== y) this.follow = false;	//not when we are at the edge already
+	if(this.x === x && this.y === y) return;		//at the edge already
+	this.follow = false;
+	this.waits = 0;
 };
 
 //zooms around a point on the screen, which stays where it is
@@ -424,6 +456,10 @@ View.prototype.render = function(){
 	var c = this.context, time = performance.now(), at = this.positions(time), images = this.images;
 	var me = this.now.you, view = this, area = VIEWS[this.view], i, x, y;
 
+	if(me && this.waits && time > this.waits && at[me.id] && this.sees(at[me.id])){
+		this.waits = 0;
+		this.follow = true;
+	}
 	if(me && this.follow && at[me.id]){
 		this.x += (at[me.id][0] + TILE / 2 - this.x) * 0.12;
 		this.y += (at[me.id][1] + TILE / 2 - this.y) * 0.12;
@@ -517,7 +553,11 @@ View.prototype.render = function(){
 			for(var dy = -1; dy <= 1; dy++)
 				for(var dx = -1; dx <= 1; dx++){
 					var rx = e[1] % W + dx, ry = Math.floor(e[1] / W) + dy, t = view.terrain[ry * W + rx];
-					if(rx < 0 || ry < 0 || rx >= W || ry >= H || t < Sim.GROUNDS + Sim.PLANTS) continue;
+					if(rx < 0 || ry < 0 || rx >= W || ry >= H || !Sim.isRock(t)) continue;
+					if(t === Sim.BOULDER){
+						Ground.drawBoulder(c, view.terrain, ry * W + rx);
+						continue;
+					}
 					var rock = view.house ? Critters.thing(t) : images['rock' + t];
 					var more = dx || dy ? 0 : 4;		//the one that closes the hole is a bit bigger
 					if(rock) c.drawImage(rock, rx * TILE - more, ry * TILE - more, TILE + 2 * more, TILE + 2 * more);
@@ -525,9 +565,9 @@ View.prototype.render = function(){
 		});
 
 	for(i = 0; i < this.food.length; i++){
-		x = this.food[i] % W * TILE;
-		y = Math.floor(this.food[i] / W) * TILE;
-		if(visible(x, y, 1)) Food.draw(c, this.food[i], x, y);
+		x = this.food[i][0] % W * TILE;
+		y = Math.floor(this.food[i][0] / W) * TILE;
+		if(visible(x, y, 1)) Food.draw(c, this.food[i][0], this.food[i][1], x, y);
 	}
 	this.now.brood.forEach(function(egg){
 		x = egg[0] % W * TILE;
@@ -807,10 +847,10 @@ View.prototype.drawMap = function(canvas){
 	c.fillStyle = '#54300f';
 	c.fillRect(0, H * k, canvas.width, H * k);
 	for(i = 0; i < this.terrain.length; i++){
-		if(i < LAYER && this.terrain[i] >= Sim.GROUNDS + Sim.PLANTS) dot(i, '#bbb', k);
+		if(i < LAYER && Sim.isRock(this.terrain[i])) dot(i, '#bbb', k);
 		if(i >= LAYER && this.terrain[i]) dot(i, '#1c0f07', k);
 	}
-	this.food.forEach(function(tile){ dot(tile, '#1fae1f', k); });
+	this.food.forEach(function(pile){ dot(pile[0], '#1fae1f', k); });
 	this.entrances.forEach(function(e){ dot(e[1], e[0] ? '#f55' : '#000', k + 3); });
 	for(id in this.ants){
 		var ant = this.ants[id];

@@ -180,36 +180,41 @@ GameController.prototype.drawGraph = function(pointer){
 	}
 };
 
-function share(part, whole){ return whole > 0 ? 100 * part / whole : 0; }
+function share(part, whole){ return whole > 0 ? 100 * part / whole : null; }
 
-//Four ratings and a score, as in SimAnt
+//A score out of 100, and what it is made of. What has not happened yet does not count.
 GameController.prototype.rate = function(){
 	var now = this.view.now, all = this.stats, side = now ? now.side : 0;
-	if(!now || !all) return null;
+	if(!now || !all || this.options && this.options.experiment) return null;
 	var mine = all[side], theirs = all[1 - side];
-	var ratings = {
-		health: mine.seconds ? mine.health / mine.seconds : 100,
-		foraging: share(mine.gathered, mine.gathered + theirs.gathered),
-		hatched: share(mine.hatched, mine.laid),
-		won: share(mine.won, mine.won + theirs.won)
-	};
-	var you = now.you ? Math.min(now.you.energy, now.you.hp) : 0;
-	ratings.score = 1000 * (ratings.health + ratings.foraging + Math.min(100, ratings.hatched) + ratings.won + you);
-	var levels = [200000, 280000, 350000];
-	if(this.yard){
-		var count = this.yard.count();
-		ratings.yard = share(count.black, this.yard.patches.length);
-		ratings.house = share(count.house, count.house_size);
-		ratings.score += 20000 * ratings.yard + 25000 * ratings.house;
-		levels = [2500000, 3500000, 4500000];
+	if(mine.seconds < 60 && !now.over) return null;
+	var parts = [
+		['Colony health, on average', share(mine.health / 100, mine.seconds)],
+		['Your share of the food brought home', share(mine.gathered, mine.gathered + theirs.gathered)],
+		['Eggs that hatched', share(mine.hatched, mine.laid)],
+		['Your share of the fights won', share(mine.won, mine.won + theirs.won)]
+	].filter(function(part){ return part[1] !== null; });
+	if(!parts.length) return null;
+	parts.forEach(function(part){ part[1] = Math.round(Math.min(100, part[1])); });
+	var score = parts.reduce(function(sum, part){ return sum + part[1]; }, 0) / parts.length, levels = [40, 56, 70];
+	if(this.yard){		//the land counts most
+		var count = this.yard.count(), yard = share(count.black, this.yard.patches.length) || 0, house = share(count.house, count.house_size) || 0;
+		score = 0.4 * yard + 0.5 * house + 0.1 * score;
+		parts = [['Yard taken', Math.round(yard)], ['House taken', Math.round(house)], ['How this colony does', Math.round((score - 0.4 * yard - 0.5 * house) * 10)]];
+		levels = [50, 70, 90];
 	}
-	ratings.word = ratings.score >= levels[2] ? 'Great!' : ratings.score >= levels[1] ? 'Good.' : ratings.score >= levels[0] ? 'OK.' : '';
-	return ratings;
+	score = Math.round(score);
+	return {score: score, parts: parts, word: score >= levels[2] ? 'Great!' : score >= levels[1] ? 'Good.' : score >= levels[0] ? 'OK.' : ''};
 };
 
-GameController.prototype.scoreText = function(){
-	var ratings = this.options && this.options.experiment ? null : this.rate();
-	return ratings ? 'Score ' + Math.round(ratings.score).toLocaleString('en-US') + '. ' + ratings.word : '';
+//Nobody is told "Good" who has just lost.
+GameController.prototype.scoreText = function(lost){
+	var rating = this.rate(), yard = this.yard;
+	if(!rating) return '';
+	return 'Your score: ' + rating.score + ' out of 100' + (rating.word && !lost ? '. ' + rating.word : '') + '\n' +
+		(yard ? 'It is made of:' : rating.parts.length > 1 ? 'It is the average of:' : 'So far it is only:') + rating.parts.map(function(part, i){
+			return '\n' + part[0] + ' ' + part[1] + '%' + (yard ? [' (counts 40%)', ' (counts 50%)', ' (counts 10%)'][i] : '');
+		}).join('');
 };
 
 GameController.prototype.drawTally = function(){
@@ -237,7 +242,7 @@ GameController.prototype.drawTally = function(){
 	row('Eaten by spiders and ant lions', each('eaten'));
 	row('Killed by enemies and humans', each('killed'));
 	row('Starved or drowned', each('expired'));
-	$('score').textContent = this.scoreText();
+	$('score').textContent = this.scoreText() || (this.options && this.options.experiment ? '' : 'Your score comes when your nest is a minute old.');
 };
 
 /*
@@ -315,7 +320,7 @@ GameController.prototype.followYard = function(){
 	if(yard.over && $('over').hidden){
 		$('yard').hidden = true;
 		$('over_title').textContent = yard.won ? 'You win!' : 'You lose';
-		$('over_text').textContent = (yard.won ? 'The yard is yours, and the humans have moved out. ' : 'Your last colony is gone. ') + this.scoreText();
+		$('over_text').textContent = (yard.won ? 'The yard is yours, and the humans have moved out. ' : 'Your last colony is gone. ') + '\n' + this.scoreText(!yard.won);
 		$('again').hidden = false;
 		$('over').hidden = false;
 		this.keep();

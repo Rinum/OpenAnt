@@ -22,7 +22,7 @@
  */
 (function(root){
 
-var PREFIX = 'openant-2-';		//change the number when old and new versions can not play together
+var PREFIX = 'openant-3-';		//change the number when old and new versions can not play together
 var PUBLIC_ROOMS = 8;
 var MAX_PLAYERS = 8;
 var SNAPSHOT_TICKS = 4;			//5 a second

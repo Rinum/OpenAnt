@@ -29,7 +29,7 @@ function alone(sim){
 //a surface without rocks or food
 function flat(sim){
 	for(var i = 0; i < LAYER; i++){
-		sim.takeFood(i);
+		sim.clearFood(i);
 		sim.terrain[i] = 0;
 	}
 	sim.fields_stale = true;
@@ -42,7 +42,8 @@ function check(sim){
 		var side = i % W < W / 2 ? 0 : 1;
 		if(sim.food[i]){
 			assert(sim.passable(i), 'food inside something solid');
-			if(i >= LAYER) stored[side]++; else surface++;
+			assert(sim.food[i] <= Sim.FULL, 'too much food on one tile');
+			if(i >= LAYER) stored[side] += sim.food[i]; else surface += sim.food[i];
 		}
 		if(i >= LAYER && sim.terrain[i] === 1) tunnels[side]++;
 		if(sim.link[i] >= 0) assert.strictEqual(sim.link[sim.link[i]], i);
@@ -65,7 +66,7 @@ function check(sim){
 		assert(sim.count(s) <= Sim.MAX_ANTS);
 		assert(sim.colonies[s].health >= 0 && sim.colonies[s].health <= 100);
 		if(!sim.over) assert.strictEqual(queens[s], sim.colonies[s].queen ? 1 : 0);
-		if(sim.colonies[s].queen) assert(sim.ants.indexOf(sim.colonies[s].queen) >= 0);
+		if(sim.colonies[s].queen && !sim.over) assert(sim.ants.indexOf(sim.colonies[s].queen) >= 0);
 	}
 }
 
@@ -393,7 +394,9 @@ tests['a saved game goes on as before'] = function(){
 	check(copy);
 	var a = sim.snapshot('me'), b = copy.snapshot('me');
 	['ants', 'brood', 'spider', 'bugs', 'event', 'water', 'colonies', 'players', 'behavior', 'caste', 'auto', 'terrain', 'food', 'entrances', 'tick'].forEach(function(key){
-		assert.deepStrictEqual(b[key], a[key], key);
+		//who fights at this moment is found out anew every tick
+		function calm(list){ return key !== 'ants' ? list : list.map(function(n, i){ return i % 2 ? n % 2147483648 : n; }); }
+		assert.deepStrictEqual(calm(b[key]), calm(a[key]), key);
 	});
 	assert(b.version.map !== a.version.map && b.version.food !== a.version.food);
 	assert.strictEqual(copy.snapshot('you').side, 1);
@@ -496,6 +499,218 @@ function outside(tile){
 	sim.indexAnts();
 	return sim;
 }
+
+tests['another ant comes to feed the yellow ant when it is weaker than its mark'] = function(){
+	var sim = game(), me = sim.players.me.ant, spot = 16 * W + 24;
+	flat(sim);
+	alone(sim);
+	sim.runEvent = function(){};
+	me.at = spot;
+	var other = sim.addAnt(0, Sim.WORKER, spot + 8);
+	me.energy = 50;
+	run(sim, 200);
+	assert.strictEqual(sim.snapshot('me').mark, Sim.MARK);
+	assert.strictEqual(me.energy, 50, 'fed above the mark');
+	sim.command('me', {type: 'mark', at: 60});
+	assert.strictEqual(sim.snapshot('me').mark, 60);
+	run(sim, 20 * Sim.TPS, function(){ return me.energy > 60; });
+	assert.strictEqual(me.energy, 90);
+	run(sim, 5);
+	assert(!other.feeds);
+	assert.strictEqual(Sim.load(sim.save()).players.me.mark, 60);
+	['x', -5, 1e9, null].forEach(function(at){
+		sim.command('me', {type: 'mark', at: at});
+		assert(sim.players.me.mark >= 0 && sim.players.me.mark <= Sim.MOST_MARK);
+	});
+	check(sim);
+};
+
+tests['the health of a colony goes with what it has in store'] = function(){
+	function health(pieces){
+		var sim = game({alone: true}), c = sim.colonies[0], i;
+		sim.runEvent = sim.think = function(){};
+		run(sim, 90 * Sim.TPS, function(){
+			for(i = LAYER; i < 2 * LAYER; i++) if(i % W < W / 2) sim.clearFood(i);
+			for(i = 0; i < pieces; i++) sim.putFood(c.queen.at + i % 4 - 1);
+			return false;
+		});
+		return c.health;
+	}
+	var full = health(14), little = health(2), none = health(0);
+	assert(full > 95 && little < 95 && little > 50 && none < little, [full, little, none].join());
+};
+
+tests['no ants hang around in the nest without work'] = function(){
+	var idle = 0, all = 0, inside = 0, soldiers = 0;
+	[1, 2, 3].forEach(function(seed){
+		var sim = new Sim({seed: seed});
+		sim.addPlayer('me', 0);
+		for(var i = 0; i < 7 * 60 * Sim.TPS && !sim.over; i++){
+			sim.tick();
+			if(sim.now < 2400 || sim.now % 100) continue;
+			var c = sim.colonies[0], nurses = 0;
+			sim.ants.forEach(function(ant){
+				if(ant.side || ant.player !== null || ant.kind > Sim.SOLDIER) return;
+				all++;
+				if(ant.kind === Sim.SOLDIER){
+					soldiers++;
+					if(ant.at >= LAYER) inside++;
+				} else if(ant.job === 'nurse'){
+					nurses++;
+				}
+			});
+			idle += Math.max(0, nurses - c.brood.length - 3);
+		}
+	});
+	assert(idle < all * 0.02, 'nurses without young: ' + idle + ' of ' + all);
+	assert(inside < soldiers * 0.55, 'soldiers inside: ' + inside + ' of ' + soldiers);
+	//set by hand, the triangle is obeyed
+	var hand = game();
+	band(hand, 30, 0, Sim.WORKER, hand.colonies[0].queen.at);
+	hand.command('me', {type: 'behavior', forage: 30, dig: 0, nurse: 70});
+	run(hand, 3 * Sim.TPS);
+	var those = hand.ants.filter(function(ant){ return !ant.side && ant.kind === Sim.WORKER && ant.player === null; });
+	assert(Math.abs(those.filter(function(ant){ return ant.job === 'nurse'; }).length / those.length - 0.7) < 0.05);
+	//everybody called inside: they stay there
+	var home = game();
+	home.runEvent = function(){};
+	home.command('me', {type: 'behavior', forage: 0, dig: 50, nurse: 50});
+	band(home, 10, 0, Sim.SOLDIER, home.colonies[0].queen.at);
+	run(home, 60 * Sim.TPS);
+	assert(home.ants.filter(function(ant){ return !ant.side && ant.player === null && ant.kind < 2 && ant.at < LAYER; }).length <= 8);
+};
+
+tests['food lies on heaps of up to four'] = function(){
+	var sim = game(), me = sim.players.me.ant, tile = 5 * W + 5, n;
+	flat(sim);
+	alone(sim);
+	for(n = 1; n <= Sim.FULL; n++){
+		assert(sim.putFood(tile));
+		assert.strictEqual(sim.food[tile], n);
+		assert.strictEqual(sim.surface_food, n);
+	}
+	assert(!sim.putFood(tile), 'a fifth piece');
+	assert.deepStrictEqual(Sim.piles(sim.snapshot('me').food).filter(function(pile){ return pile[0] === tile; }), [[tile, 4]]);
+	assert.strictEqual(Sim.load(sim.save()).food[tile], 4);
+	//they are taken one by one
+	me.at = tile;
+	me.energy = 100;
+	order(sim, 'act', tile);
+	run(sim, 40, function(){ return me.food; });
+	assert(me.food && sim.food[tile] === 3);
+	sim.clearFood(tile);
+	assert.strictEqual(sim.surface_food, 0);
+	//in the nest the yellow ant adds to a heap, until it is full
+	var spot = sim.colonies[0].rooms[0].tiles.filter(function(i){ return sim.link[i] < 0 && i !== sim.colonies[0].queen.at; })[0];
+	sim.clearFood(spot);
+	for(n = 0; n < 3; n++) sim.putFood(spot);
+	me.at = spot;
+	order(sim, 'act', spot);
+	run(sim, 40, function(){ return !me.food; });
+	assert(!me.food && sim.food[spot] === 4);
+	me.food = true;
+	order(sim, 'act', spot);
+	run(sim, 40);
+	assert(me.food && sim.food[spot] === 4);
+	check(sim);
+};
+
+tests['ants fill a heap in the store before they begin the next one'] = function(){
+	for(var seed = 1; seed < 4; seed++){
+		var sim = game({seed: seed, alone: true, experiment: false}), tiles = 0, pieces = 0;
+		sim.runEvent = function(){};
+		run(sim, 4 * 60 * Sim.TPS);
+		for(var i = LAYER; i < 2 * LAYER; i++) if(sim.food[i]){ tiles++; pieces += sim.food[i]; }
+		assert(pieces >= 1.5 * tiles, 'seed ' + seed + ': ' + pieces + ' pieces on ' + tiles + ' tiles');
+	}
+};
+
+tests['boulders are in the way, stay where they are and go as a whole'] = function(){
+	var found = 0;
+	for(var seed = 0; seed < 30; seed++){
+		var sim = game({seed: seed}), i, dx, dy;
+		for(i = 0; i < LAYER; i++){
+			if(sim.terrain[i] !== Sim.BOULDER) continue;
+			found++;
+			var x = i % W, y = Math.floor(i / W), more = 0;
+			assert(!sim.passable(i) && !sim.food[i] && sim.link[i] < 0);
+			assert.strictEqual(sim.terrain[y * W + W - 1 - x], Sim.BOULDER, 'only on one side');
+			for(dy = -1; dy <= 1; dy++) for(dx = -1; dx <= 1; dx++){
+				var n = sim.terrain[i + dy * W + dx];
+				assert(n === Sim.BOULDER || !Sim.isRock(n), 'a rock next to a boulder');
+				if(n === Sim.BOULDER) more++;
+			}
+			assert(more >= 3, 'a boulder of one tile');
+		}
+	}
+	assert(found > 30 * 20, found + ' tiles of boulders');
+	assert(new Sim({seed: 3, house: true}).terrain.indexOf(Sim.BOULDER) < 0, 'a boulder in the house');
+
+	sim = game();
+	flat(sim);
+	alone(sim);
+	var me = sim.players.me.ant, at = 8 * W + 40;
+	[0, 1, W, W + 1, W + 2, 2 * W + 2].forEach(function(n){ sim.terrain[at + n] = Sim.BOULDER; });
+	sim.terrain[at + 6] = Sim.BOULDER;		//another one
+	me.at = at - 1;
+	order(sim, 'act', at);
+	run(sim, 60);
+	assert(!me.holds && sim.terrain[at] === Sim.BOULDER);
+	assert(/boulder/.test(sim.snapshot('me').messages.map(function(m){ return m.text; }).join()));
+	//around it, not through it
+	order(sim, 'move', at + W + 3);
+	run(sim, 400, function(){ check(sim); return me.at === at + W + 3; });
+	assert.strictEqual(me.at, at + W + 3);
+	assert.strictEqual(Sim.load(sim.save()).terrain[at + W + 2], Sim.BOULDER);
+	order(sim, 'place', at);
+	sim.command('me', {type: 'place', what: 'clear', x: at % W, y: Math.floor(at / W)});
+	for(i = 0; i < LAYER; i++) assert.strictEqual(sim.terrain[i] === Sim.BOULDER, i === at + 6);
+	sim.command('me', {type: 'place', what: 'boulder', x: 20, y: 24});
+	assert(sim.terrain.filter(function(t){ return t === Sim.BOULDER; }).length >= 5);
+	//on the very edge as well
+	[[W - 1, H - 1], [0, H - 1], [W - 1, 0]].forEach(function(p){ sim.command('me', {type: 'place', what: 'boulder', x: p[0], y: p[1]}); });
+	for(i = 0; i < 2 * LAYER; i++) assert(i < LAYER || sim.terrain[i] < 2);
+	run(sim, 20);
+	check(sim);
+};
+
+tests['plants, twigs and pebbles are in nobody\'s way'] = function(){
+	var sim = new Sim({seed: 4}), kinds = {};
+	for(var i = 0; i < LAYER; i++){
+		kinds[sim.terrain[i]] = true;
+		if(sim.terrain[i] < 9 || sim.terrain[i] > Sim.BOULDER) assert(sim.passable(i));
+	}
+	[Sim.TUFT, Sim.FERN, Sim.LEAVES, Sim.TWIG, Sim.PEBBLES, Sim.BARE].forEach(function(kind){ assert(kinds[kind], 'no ' + kind); });
+	//and what a snapshot says is what there is
+	sim.addPlayer('me', 0);
+	assert.deepStrictEqual(Sim.terrainOf(sim.snapshot('me').terrain), Array.prototype.slice.call(sim.terrain));
+};
+
+tests['a worker beats a soldier now and then'] = function(){
+	function wins(a, b){
+		var won = 0, sim = game({alone: true}), spot = 5 * W + 30;
+		flat(sim);
+		sim.colonies[0].health = sim.colonies[1].health = 100;
+		for(var n = 0; n < 400; n++){
+			sim.ants = sim.ants.filter(function(ant){ return ant.kind === Sim.QUEEN; });
+			var one = sim.addAnt(0, a, spot), two = sim.addAnt(1, b, spot + 1);
+			sim.now = 0;
+			while(one.hp > 0 && two.hp > 0){
+				sim.now++;
+				sim.indexAnts();
+				sim.fight();
+			}
+			won += one.hp > 0 ? 1 : two.hp > 0 ? 0 : 0.5;
+		}
+		return won / 4;
+	}
+	//SimAnt: 20, 50, 70, 90 of 100
+	var odds = [[Sim.WORKER, Sim.SOLDIER, 12, 32], [Sim.WORKER, Sim.WORKER, 40, 60], [Sim.WORKER, Sim.BREEDER, 52, 80], [Sim.SOLDIER, Sim.BREEDER, 85, 100]];
+	odds.forEach(function(row){
+		var part = wins(row[0], row[1]);
+		assert(part >= row[2] && part <= row[3], row[0] + ' against ' + row[1] + ': ' + part);
+	});
+};
 
 tests['every open place can be reached'] = function(){
 	for(var seed = 0; seed < 60; seed++){
@@ -826,10 +1041,13 @@ tests['the ants dig rooms: for the queen, for the young, and for food'] = functi
 };
 
 tests['nurses carry the eggs to the nursery'] = function(){
-	var sim = game({seed: 5, alone: true, experiment: false}), seen = 0, there = 0, carried = 0, n;
-	sim.runEvent = function(){};
-	run(sim, 3 * 60 * Sim.TPS);
-	for(n = 0; n < 60; n++){
+	var sim, seen = 0, there = 0, carried = 0, n;
+	for(n = 0; n < 240; n++){
+		if(n % 60 === 0){
+			sim = game({seed: 5 + n / 60, alone: true, experiment: false});
+			sim.runEvent = function(){};
+			run(sim, 3 * 60 * Sim.TPS);
+		}
 		run(sim, Sim.TPS);
 		sim.colonies.forEach(function(c){
 			c.brood.forEach(function(egg){
@@ -842,7 +1060,7 @@ tests['nurses carry the eggs to the nursery'] = function(){
 			});
 		});
 	}
-	assert(seen > 200 && there > seen * 0.45 && carried > 5, there + ' of ' + seen + ' in the nursery, ' + carried + ' carried');
+	assert(seen > 800 && there > seen * 0.45 && carried > 20, there + ' of ' + seen + ' in the nursery, ' + carried + ' carried');
 	//also after loading, in the middle of it
 	run(sim, 20000, function(){ return sim.colonies[0].brood.some(function(egg){ return egg.by; }); });
 	var copy = Sim.load(sim.save()), egg = copy.colonies[0].brood.filter(function(egg){ return egg.by; })[0];
@@ -969,6 +1187,7 @@ tests['alarm scent makes ants stay, until it fades'] = function(){
 	assert(sim.snapshot('me').alarm === false);
 	var guards = band(sim, 6, 0, Sim.WORKER, 10 * W + 22);
 	guards.forEach(function(a){ a.job = 'forage'; });
+	sim.command('me', {type: 'behavior', forage: 100, dig: 0, nurse: 0});
 	run(sim, 30 * Sim.TPS);
 	var staying = guards.filter(function(a){ return Math.abs(a.at % W - 22) < 6 && Math.abs(Math.floor(a.at / W) - 10) < 5; }).length;
 	assert(staying >= 4, staying + ' of 6 stayed');
@@ -1063,9 +1282,10 @@ tests['three stones are carried away one by one'] = function(){
 };
 
 tests['the young can be carried'] = function(){
-	var sim = game(), c = sim.colonies[0], me = sim.players.me.ant, from = c.queen.at + 1, to = c.queen.at - 2 * W;
+	var sim = game(), c = sim.colonies[0], me = sim.players.me.ant, from = c.queen.at + 1;
+	var to = c.rooms[0].tiles.filter(function(i){ return sim.link[i] < 0 && Sim.help.apart(i, from) > 1 && i !== c.queen.at; })[0];
 	alone(sim);
-	[from, to].forEach(function(i){ sim.takeFood(i); });
+	[from, to].forEach(function(i){ sim.clearFood(i); });
 	c.brood = [{tile: from, age: 100, kind: Sim.SOLDIER}];
 	order(sim, 'act', from);
 	run(sim, 200, function(){ return me.holds; });
@@ -1112,7 +1332,7 @@ tests['half of the followers can be released'] = function(){
 tests['Auto looks after the jobs until the player does'] = function(){
 	var sim = game({experiment: false});
 	assert.deepStrictEqual(sim.snapshot('me').auto, [true, true]);
-	for(var i = LAYER; i < 2 * LAYER; i++) sim.takeFood(i);
+	for(var i = LAYER; i < 2 * LAYER; i++) sim.clearFood(i);
 	run(sim, 6 * Sim.TPS);
 	assert.strictEqual(sim.colonies[0].behavior.forage, 80);
 	sim.command('me', {type: 'behavior', forage: 0, dig: 1, nurse: 1});

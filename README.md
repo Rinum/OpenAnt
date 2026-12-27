@@ -36,7 +36,7 @@ Then open <http://127.0.0.1:8088/>.
 
 The `gh-pages` branch is what <https://rinum.github.io/OpenAnt/> shows. To put the game somewhere else, copy these from the
 `Server` folder to any web space: `index.html`, `favicon.ico`, `css`,
-`images`, `js` and `music`. There is no server program and no database.
+`images`, `js`, `music` and `sounds`. There is no server program and no database.
 
 Online games need none either. The browser of one player runs the game and the others connect straight to it (WebRTC).
 If that player leaves, another one carries on. The free public [PeerJS][4] service introduces the browsers to each
@@ -60,8 +60,10 @@ Good to know:
 * `Server/js/Game/Ants.js`: how ants look and walk. It takes the bodies from the team's pictures and adds moving legs and antennae.
 * `Server/js/Game/Spider.js`: how the spider looks and walks. Its head is the face on the team's button.
 * `Server/js/Game/Soil.js`: how the dirt and the tunnels in it look.
+* `Server/js/Game/Ground.js`: how the yard looks: the ground, plants, twigs, pebbles and boulders.
 * `Server/js/Game/Food.js`, `Server/js/Game/Critters.js`: paint the food, the bugs and everything else that has no picture.
-* `Server/js/Game/Sound.js`: footsteps, rain, the mower and the spray.
+* `Server/js/Game/Sound.js`: what the ants hear. `Server/sounds` has the
+  recordings, all free of rights, and where they come from.
 * `Server/js/Game/Net.js`: rooms, quick match, and moving a game to another player.
 * `Server/js/openant.js`: puts it together, mouse, keys and the panel.
 * `Server/js/windows.js`: the graphs and the map of the yard.

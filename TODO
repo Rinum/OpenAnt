@@ -9,6 +9,24 @@
 Goal: SimAnt inspired multiplayer game which is playable in-browser.
 Wishful Thinking: ??? PROFIT!
 
+STATUS: The game is finished and can be played. All milestones are done. What
+        is under STILL OPEN would make it better, nothing there is broken.
+
+STILL OPEN
+          ( )-> Close-up scenes for special moments, as SimAnt has them: a small
+                window with a detailed, moving picture. Drawn in the style of our
+                own art. It should close by itself or with a tap, be easy to turn
+                off, and not stop the game for the others when playing online
+             ( )-> The yellow ant dies: in a fight, eaten by the spider, caught by
+                   an ant lion, stepped on, the mower, bug spray, drowned, starved
+             ( )-> Feeding the queen
+             ( )-> Being fed by another ant, and feeding another ant
+             ( )-> The queen lays an egg, a young ant hatches
+             ( )-> The mating flight, and a new nest is founded
+          ( )-> The Full game together with others, not only alone
+          ( )-> A guided first game that explains one thing after the other
+          ( )-> The dog, the cat and the people on the map of the yard
+
 PROGRESS(%) - MILESTONES
               (Completed)->Sub-task
 
@@ -37,7 +55,8 @@ PROGRESS(%) - MILESTONES
 
 (100%) - Create some basic AI and flesh out the notions of having a colony.
 
-IDEAS FOR LATER
-          -> The Full game together with others, not only alone
-          -> Set 1, 2 and 3 next to the triangles, to keep settings as SimAnt does
-          -> Choose at which health the warning comes
+(100%) - Bring in what SimAnt has: rooms in the nest, castes and jobs, scents, the spider, bugs and ant lions, rain, feet, the mower, the house, the Full game, graphs and a score.
+
+(100%) - Play on phones and tablets as well as on computers.
+
+(100%) - Sounds: real recordings, all free of rights (Server/sounds).

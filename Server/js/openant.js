@@ -24,6 +24,9 @@ function remember(key, value){
 //a phone or tablet
 var TOUCH = !!window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
+//Slow, normal, fast and ultra, as in SimAnt
+var SPEEDS = [['\u00bd', 0.5], ['1', 1], ['2', 2], ['5', 5]];
+
 //nobody clicks with a finger
 function words(text){
 	return !TOUCH ? text : text.replace(/ouble-click/g, 'ouble-tap').replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap');
@@ -43,6 +46,10 @@ GameController = function(parent){
 	this.sound = new Sound();
 	this.history = [];		//for the graphs
 	this.paused = false;
+	//the lines on the bars: for the yellow ant, and for the colony
+	this.marks = [Sim.MARK, Sim.MARK].map(function(most, i){ return remember('mark' + i) === null ? most : Number(remember('mark' + i)) || 0; });
+	this.marked = 0;
+	this.speed = SPEEDS[remember('speed')] ? Number(remember('speed')) : 1;
 	this.tool = null;
 	this.exchange = false;
 	this.said = 0;
@@ -261,9 +268,9 @@ GameController.prototype.run = function(){
 	var now = performance.now();
 	if(this.sim){
 		//constant game speed, whatever the speed of the graphics
-		var step = 1000 / Sim.TPS, ticks = 0;
+		var step = 1000 / Sim.TPS / (this.is_demo ? 1 : SPEEDS[this.speed][1]), ticks = 0;
 		if(this.paused || !$('help').hidden || !this.is_demo && !($('menu').hidden && $('yard').hidden && $('graphs').hidden)) this.next = now + step;
-		while(this.next <= now && ticks < 5){
+		while(this.next <= now && ticks < 10){
 			(this.yard || this.sim).tick();
 			this.next += step;
 			ticks++;
@@ -299,7 +306,7 @@ GameController.prototype.take = function(snapshot){
 	if(snapshot.stats) this.record(snapshot);
 	if(this.is_demo)
 		return this.drawPanel(snapshot);
-	this.sound.follow(snapshot);
+	this.sound.follow(snapshot, this.view);
 	if(this.asked) this.showInfo(snapshot.look);
 	var game = this;
 	snapshot.messages.forEach(function(message){
@@ -312,7 +319,7 @@ GameController.prototype.take = function(snapshot){
 		var won = snapshot.winner === snapshot.side;
 		$('over_title').textContent = won ? 'You win!' : 'You lose';
 		$('over_text').textContent = (snapshot.winner === Sim.RED ? 'The black' : 'The red') + ' queen is dead.' +
-			(this.net ? ' A new game starts in a moment.' : '') + ' ' + this.scoreText();
+			(this.net ? ' A new game starts in a moment.' : '') + '\n' + this.scoreText(!won);
 		$('again').hidden = !!this.net;
 		$('over').hidden = false;
 	}
@@ -400,7 +407,7 @@ GameController.prototype.bindMouse = function(){
 			id = last.id || id;
 		}
 		last = twice ? null : {tile: tile, time: time, x: p.x, y: p.y, id: id};
-		game.view.follow = true;
+		game.view.expect();
 		game.command({type: twice ? 'act' : 'move', x: tile % Sim.W, y: Math.floor(tile / Sim.W), ant: id});
 	});
 	canvas.addEventListener('pointercancel', function(event){
@@ -424,7 +431,7 @@ GameController.prototype.bindMouse = function(){
 			var open = ['help', 'graphs', 'yard'].filter(function(id){ return !$(id).hidden; })[0];
 			if(open === 'yard') game.closeYard();
 			else if(open) $(open).hidden = true;
-			else { game.setTool(null); game.setExchange(false); game.showInvite(false); }
+			else { game.openMore(); game.setTool(null); game.setExchange(false); game.showInvite(false); }
 		}
 		if(!$('menu').hidden) return;
 		if(/^arrow/.test(key) || 'wasd'.indexOf(key) >= 0){
@@ -435,6 +442,11 @@ GameController.prototype.bindMouse = function(){
 			game.findMe();
 			event.preventDefault();
 		}
+		if(key === '1' || key === '2') game.command({type: 'recruit', count: key * 5});
+		if(key === '3' || key === '4') game.command({type: 'release', half: key === '3'});
+		if(key === 'x') game.setExchange(!game.exchange);
+		if(key === '+' || key === '=') game.setSpeed(game.speed + 1);
+		if(key === '-') game.setSpeed(game.speed - 1);
 		if(key === 'p') game.togglePause();
 		if(key === 'e') game.command({type: 'eat'});
 		if(key === '0') game.toggleAlarm();
@@ -585,6 +597,7 @@ GameController.prototype.setTool = function(tool){
 GameController.prototype.setExchange = function(on){
 	this.exchange = this.view.exchange = on;
 	$('exchange').classList.toggle('on', on);
+	$('ants_button').classList.toggle('on', on);
 	if(on) this.say('Click on the ant you want to be.');
 };
 
@@ -594,8 +607,19 @@ GameController.prototype.togglePause = function(){
 	this.refreshToggles();
 };
 
+//Slower and faster, only alone: everybody in a room shares one time.
+GameController.prototype.setSpeed = function(speed){
+	if(this.net || this.is_demo) return;
+	this.speed = Math.max(0, Math.min(SPEEDS.length - 1, speed));
+	remember('speed', this.speed);
+	this.refreshToggles();
+};
+
 GameController.prototype.refreshToggles = function(){
+	$('speed').textContent = 'Speed ' + SPEEDS[this.speed][0] + '\u00d7';
+	$('speed').classList.toggle('on', this.speed !== 1);
 	$('pause').classList.toggle('on', this.paused);
+	this.showMore();
 	$('paused').hidden = !this.paused;
 	$('scent').classList.toggle('on', this.view.show_scent);
 	$('music').classList.toggle('on', !!this.playing);
@@ -665,7 +689,7 @@ GameController.prototype.bindPanel = function(){
 	click('music', function(){
 		game.audio = game.audio || new Audio('music/theme.ogg');
 		game.audio.loop = true;
-		game.audio.volume = 0.5;
+		game.audio.volume = 0.3;		//not louder than what the ants hear
 		game.playing = !game.playing;
 		if(game.playing){
 			var started = game.audio.play();
@@ -680,6 +704,7 @@ GameController.prototype.bindPanel = function(){
 		game.refreshToggles();
 	});
 	click('pause', function(){ game.togglePause(); });
+	click('speed', function(){ game.setSpeed((game.speed + 1) % SPEEDS.length); });
 	click('menu_button', function(){ if(game.net) game.leave(); else game.openMenu(); });
 
 	click('resume', function(){ $('menu').hidden = true; });
@@ -732,28 +757,161 @@ GameController.prototype.bindPanel = function(){
 		shares.type = 'caste';
 		game.command(shares);
 	});
+	this.bindSets('jobs', this.jobs, [[80, 5, 15], [40, 40, 20], [5, 10, 85]]);
+	this.bindSets('caste', this.caste, [[90, 10, 0], [30, 70, 0], [40, 10, 50]]);
+	this.bindMarks();
+	this.bindMore();
 	this.bindGraphs();
 	this.bindYard();
 	this.bindPages();
 
 	var small = $('small_map');
-	function jump(event){
+	function tileAt(event){
 		var box = small.getBoundingClientRect();
 		var x = Math.floor((event.clientX - box.left) / box.width * Sim.W), y = Math.floor((event.clientY - box.top) / box.height * Sim.H * 2);
-		var tile = Math.max(0, Math.min(Sim.H * 2 - 1, y)) * Sim.W + Math.max(0, Math.min(Sim.W - 1, x));
+		return Math.max(0, Math.min(Sim.H * 2 - 1, y)) * Sim.W + Math.max(0, Math.min(Sim.W - 1, x));
+	}
+	function jump(event){
+		var tile = tileAt(event);
 		view.follow = false;
 		view.look(view.placeOf(tile), tile);
 	}
+	//as in SimAnt, the map also takes orders
+	function send(event){
+		var tile = tileAt(event);
+		game.command({type: 'move', x: tile % Sim.W, y: Math.floor(tile / Sim.W)});
+		game.say('Your ant is on its way there.');
+	}
+	var pressed = 0, from = null;
 	small.addEventListener('pointerdown', function(event){
 		if(small.setPointerCapture) try { small.setPointerCapture(event.pointerId); } catch(e){}
+		if(event.button === 2 || event.shiftKey) return send(event);
+		jump(event);
+		from = event;
+		clearTimeout(pressed);
+		if(event.pointerType !== 'mouse') pressed = setTimeout(function(){ send(from); }, 600);
+	});
+	small.addEventListener('pointermove', function(event){
+		if(!(event.buttons & 1) || event.shiftKey) return;
+		if(from && Math.hypot(event.clientX - from.clientX, event.clientY - from.clientY) > 6) clearTimeout(pressed);
 		jump(event);
 	});
-	small.addEventListener('pointermove', function(event){ if(event.buttons) jump(event); });
+	['pointerup', 'pointercancel'].forEach(function(name){ small.addEventListener(name, function(){ clearTimeout(pressed); }); });
+	small.addEventListener('contextmenu', function(event){ event.preventDefault(); });
 
 	$('name').value = remember('name') || 'Ant ' + (10 + Math.floor(Math.random() * 90));
 	$('level').value = remember('level') || '2';
 	if(typeof Peer === 'undefined')
 		$('quick').disabled = $('friends').disabled = $('join').disabled = true;
+};
+
+//The buttons Recruit and More open a few others above them. One at a time, and
+//any click elsewhere closes it, so that nothing stays in front of the world.
+GameController.prototype.openMore = function(id){
+	['ants', 'game'].forEach(function(which){
+		var open = which === id && $(which + '_more').hidden;
+		$(which + '_more').hidden = !open;
+		$(which === 'ants' ? 'ants_button' : 'more_button').setAttribute('aria-expanded', open);
+	});
+};
+
+//something in there is switched on
+GameController.prototype.showMore = function(){
+	$('more_button').classList.toggle('on', ['alarm', 'scent', 'pause', 'speed'].some(function(id){
+		return !$(id).hidden && $(id).classList.contains('on');
+	}));
+};
+
+GameController.prototype.bindMore = function(){
+	var game = this;
+	$('ants_button').addEventListener('click', function(){ game.openMore('ants'); });
+	$('more_button').addEventListener('click', function(){ game.openMore('game'); });
+	document.addEventListener('pointerdown', function(event){
+		if(!event.target.closest || !event.target.closest('.more, .opens')) game.openMore();
+	}, true);
+	//chosen. Only the speed is something to press more than once
+	[].forEach.call(document.querySelectorAll('.more .button'), function(button){
+		if(button.id !== 'speed') button.addEventListener('click', function(){ game.openMore(); });
+	});
+	$('paused').addEventListener('click', function(){ game.togglePause(); });
+};
+
+//The small lines on the yellow bar and on that of your colony.
+GameController.prototype.showMarks = function(snapshot){
+	var side = snapshot.side, now = performance.now(), health = snapshot.colonies[side].health, marks = this.marks;
+	$('tube_black').classList.toggle('moves', side === 0);
+	$('tube_red').classList.toggle('moves', side === 1);
+	['tube_you', side ? 'tube_red' : 'tube_black'].forEach(function(id, i){
+		$(id).querySelector('.mark').style.bottom = marks[i] + '%';
+		$(id).title = i ? 'Drag the line: when your colony is weaker than that, you are told' : 'Drag the line: when you are weaker than that, another ant comes to feed you';
+	});
+	//whoever runs the game has to know. It may be another one by now
+	if(snapshot.mark !== marks[0] && now - this.marked > 1000){
+		this.marked = now;
+		this.command({type: 'mark', at: marks[0]});
+	}
+	if(!this.is_demo && !snapshot.landing && snapshot.colonies[side].queen && health < marks[1]){
+		if(!this.warned || now - this.warned > 60000){
+			this.warned = now;
+			this.say('Your colony is hungry. Find food!');
+		}
+	} else if(health > marks[1] + 5){
+		this.warned = 0;
+	}
+};
+
+GameController.prototype.bindMarks = function(){
+	var game = this;
+	['tube_you', 'tube_black', 'tube_red'].forEach(function(id, i){
+		var tube = $(id), which = i ? 1 : 0;
+		function set(value){
+			game.marks[which] = Math.max(0, Math.min(which ? 100 : Sim.MOST_MARK, Math.round(value)));
+			remember('mark' + which, game.marks[which]);
+			tube.querySelector('.mark').style.bottom = game.marks[which] + '%';
+			game.warned = 0;
+		}
+		function drag(event){
+			if(!tube.classList.contains('moves')) return;
+			var box = tube.querySelector('.bar').getBoundingClientRect();
+			set((box.bottom - event.clientY) / box.height * 100);
+		}
+		tube.addEventListener('pointerdown', function(event){
+			if(tube.setPointerCapture) try { tube.setPointerCapture(event.pointerId); } catch(e){}
+			drag(event);
+		});
+		tube.addEventListener('pointermove', function(event){ if(event.buttons) drag(event); });
+	});
+	$('tube_you').classList.add('moves');
+};
+
+//The buttons 1, 2 and 3 of a triangle. A click goes to that setting; holding the
+//button, or Shift, keeps the present one there. They are remembered.
+GameController.prototype.bindSets = function(name, triangle, sets){
+	var game = this;
+	try { sets = JSON.parse(remember('sets.' + name)) || sets; } catch(e){}
+	Array.prototype.forEach.call($(name + '_sets').children, function(button, i){
+		var timer = 0, kept = false;
+		function keep(){
+			var shares = triangle.shares;
+			if(!shares) return;
+			kept = true;
+			sets[i] = triangle.names.map(function(corner){ return Math.round(shares[corner[0]]); });
+			remember('sets.' + name, JSON.stringify(sets));
+			game.say('Button ' + (i + 1) + ' now keeps this setting.');
+		}
+		button.addEventListener('pointerdown', function(){
+			kept = false;
+			clearTimeout(timer);
+			timer = setTimeout(keep, 600);
+		});
+		['pointerup', 'pointerleave', 'pointercancel'].forEach(function(type){ button.addEventListener(type, function(){ clearTimeout(timer); }); });
+		button.addEventListener('contextmenu', function(event){ event.preventDefault(); });
+		button.addEventListener('click', function(event){
+			if(event.shiftKey && !kept) keep();
+			else if(!kept) triangle.set(sets[i]);
+			kept = false;
+		});
+	});
 };
 
 //On a phone the panel is a strip that can be dragged, sideways or, when the phone
@@ -897,6 +1055,7 @@ GameController.prototype.drawPanel = function(snapshot){
 	$('auto_jobs').classList.toggle('on', snapshot.auto[0]);
 	$('auto_caste').classList.toggle('on', snapshot.auto[1]);
 	$('alarm').classList.toggle('on', snapshot.alarm);
+	this.showMore();
 
 	var you = snapshot.you, side = snapshot.side;
 	function bar(id, value){
@@ -906,6 +1065,7 @@ GameController.prototype.drawPanel = function(snapshot){
 	bar('health_you', you ? Math.min(you.energy, you.hp) : 0);
 	bar('health_black', snapshot.colonies[0].health);
 	bar('health_red', snapshot.colonies[1].health);
+	this.showMarks(snapshot);
 	snapshot.colonies.forEach(function(colony, s){
 		$('workers' + s).textContent = colony.workers;
 		$('fighters' + s).textContent = colony.soldiers;
@@ -931,6 +1091,6 @@ GameController.prototype.drawPanel = function(snapshot){
 		button.textContent = holds ? 'Put down' : 'Dig hole';
 		button.title = holds ? 'Put down what you carry, right where you are' : this.dig_title;
 	}
-	$('attack').disabled = !you || !you.followers;
+	$('attack').hidden = !you || !you.followers;
 	$('release').disabled = $('release_half').disabled = !you || !(you.followers || you.raiders);
 };

@@ -3,19 +3,26 @@
  * version 3 or later.
  *
  * Paints the food: bright green balls that glow in the middle and get dark
- * towards the edge, the way everybody remembers them from SimAnt. They are made
- * dot by dot at the size of the other pictures.
+ * towards the edge, the way everybody remembers them from SimAnt. Up to four of
+ * them lie on a tile, so close that a pile looks like one. They are made dot by
+ * dot at the size of the other pictures.
  */
 (function(root){
-
-var SIZE = 32;
 
 //from the edge to the middle, and how far from the middle each one starts
 var GREENS = [[0, 66, 0], [0, 104, 0], [0, 146, 0], [0, 190, 0], [16, 226, 10], [40, 255, 24]], RINGS = [0.92, 0.76, 0.6, 0.44, 0.27];
 
-//Where the ball lies on its tile, and its radius. Not always in the middle, or
-//a pile would look like a grid.
-var PLACES = [[16, 16, 7.5], [15, 17, 7.5], [17, 15, 7.5], [15, 15, 7.5], [17, 17, 7.5]];
+var RADIUS = 8;
+//Where the four balls of a tile lie: rows a little out of line, or a pile would
+//look like a grid. One row of numbers for every way they can lie.
+var PLACES = [
+	[[9, 8], [25, 8], [7, 24], [23, 24]],
+	[[7, 8], [23, 9], [9, 24], [25, 25]],
+	[[8, 7], [24, 8], [8, 23], [24, 24]],
+	[[8, 9], [24, 7], [7, 25], [23, 23]]
+];
+//which of them is there first. It is the last one to go
+var ORDER = [[0, 1, 2, 3], [3, 2, 1, 0], [1, 0, 3, 2], [2, 3, 0, 1], [1, 3, 0, 2], [2, 0, 3, 1]];
 
 function paint(size, ball){
 	var canvas = document.createElement('canvas');
@@ -42,16 +49,20 @@ function mix(n){
 	return (n ^ (n >>> 15)) >>> 0;
 }
 
-var Food = {}, sprites = [], bite = null;
+var Food = {}, ball = null, bite = null;
 
 Food.prepare = function(){
-	sprites = PLACES.map(function(ball){ return paint(SIZE, ball); });
+	ball = paint(2 * RADIUS, [RADIUS, RADIUS, RADIUS]);
 	bite = paint(10, [5, 5, 4.6]);
 };
 
-//Draws the ball on a tile. How it lies depends on the tile alone.
-Food.draw = function(c, tile, x, y){
-	c.drawImage(sprites[mix(tile + 977) % sprites.length], x, y);
+//Draws the balls on a tile. How they lie depends on the tile alone, so those
+//that are left stay where they are.
+Food.draw = function(c, tile, pieces, x, y){
+	var luck = mix(tile + 977), places = PLACES[luck % PLACES.length], order = ORDER[(luck >>> 8) % ORDER.length];
+	//from the top down, whichever they are
+	for(var i = 0; i < 4; i++)
+		if(order.indexOf(i) < pieces) c.drawImage(ball, x + places[i][0] - RADIUS, y + places[i][1] - RADIUS);
 };
 
 //the one ball an ant carries, around x, y

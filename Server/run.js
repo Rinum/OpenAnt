@@ -17,7 +17,8 @@ var types = {
 	'.css': 'text/css; charset=utf-8',
 	'.png': 'image/png',
 	'.ico': 'image/x-icon',
-	'.ogg': 'audio/ogg'
+	'.ogg': 'audio/ogg',
+	'.mp3': 'audio/mpeg'
 };
 
 http.createServer(function(request, response){
