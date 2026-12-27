@@ -190,14 +190,17 @@ View.prototype.resize = function(){
 	}
 };
 
-View.prototype.take = function(snapshot, time){
+//span: how many milliseconds everything has to get there, when that is known
+View.prototype.take = function(snapshot, time, span){
 	var first = !this.now, moved = this.positions(time), old = this.ants, view = this;
 	if(first || snapshot.tick < this.now.tick || snapshot.tick > this.now.tick + 200){
 		old = {};
 		this.dead = [];
 		this.bugs = [];
 	}
-	if(!first)
+	if(span)
+		this.interval = span;
+	else if(!first)
 		this.interval = Math.max(40, Math.min(600, this.interval * 0.8 + (time - this.arrived) * 0.2));
 	this.arrived = time;
 	this.now = snapshot;
@@ -576,11 +579,14 @@ View.prototype.render = function(){
 		if(visible(x, y, 1)) view.drawBrood(x, y, egg[1], egg[0]);
 	});
 
-	if(me && me.goal >= 0 && this.placeOf(me.goal) === this.view){
+	//online, show at once where the ant was sent. The answer takes a moment
+	var goal = me ? me.goal : -1;
+	if(me && this.aim && time < this.aim.until && me.at !== this.aim.tile) goal = this.aim.tile;
+	if(goal >= 0 && this.placeOf(goal) === this.view){
 		c.strokeStyle = '#ff3';
 		c.lineWidth = 2;
 		c.globalAlpha = 0.6;
-		c.strokeRect(me.goal % W * TILE + 6, Math.floor(me.goal / W) * TILE + 6, TILE - 12, TILE - 12);
+		c.strokeRect(goal % W * TILE + 6, Math.floor(goal / W) * TILE + 6, TILE - 12, TILE - 12);
 		c.globalAlpha = 1;
 	}
 

@@ -23,6 +23,12 @@ floods the deep parts of the nests and washes scents away, and feet, the lawn mo
 People can come and go during an online game. New players join the smaller team, the ant of a player who leaves becomes
 a normal ant, and the computer runs a colony that has no players.
 
+When a game is over, the next one starts in the same room. **Back to the last room** in the menu brings you back to the
+friends you played with.
+
+On a computer the game goes on while its tab or window is in the background, also for the player who runs it. Phones stop
+pages that are not on the screen. Then another player runs the game, and you are back in it when you return.
+
 # Try it on your computer
 
 You need [Node.js][3], only to serve the files:
