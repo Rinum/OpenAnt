@@ -518,6 +518,14 @@ GameController.prototype.bindMouse = function(){
 	window.addEventListener('pagehide', away);
 	window.addEventListener('pagehide', function(){ game.keep(); });
 	window.addEventListener('pageshow', back);
+	//a friend's link, opened where the game already is: the browser does not load
+	//the page again. (Our own changes of the address do not come here.)
+	window.addEventListener('hashchange', function(){
+		var room = game.roomInLink();
+		if(!room || game.net && game.room === room) return;
+		game.demo();		//keeps a game against the computer, to go on with later
+		game.openMenu();
+	});
 };
 
 GameController.prototype.scrollCamera = function(now){
