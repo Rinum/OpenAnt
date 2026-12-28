@@ -101,6 +101,7 @@ Good to know:
 * `Server/js/Game/Sound.js`: what the ants hear. `Server/sounds` has the
   recordings, all free of rights, and where they come from.
 * `Server/js/Game/Net.js`: rooms, quick match, and moving a game to another player.
+* `Server/js/Game/Ahead.js`: online, lets your own ant set off at once instead of after the answer of the host.
 * `Server/js/openant.js`: puts it together, mouse, keys and the panel.
 * `Server/js/app.js`: starts the game, and what is different in the desktop app.
 * `Server/js/windows.js`: the graphs and the map of the yard.
