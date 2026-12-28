@@ -156,8 +156,6 @@ connection to Maxis or its owners.
 
 * Some of the game and UI art: Reddit [u/jibijib][15]
 
-Did you draw any of the pictures, or make anything else that is in the game? [Reach out to me][8] and I will add you here.
-
 ## The prototype
 
 OpenAnt started in 2011 as an [early prototype][7], little more than an ant that could walk around, and was never finished.
@@ -165,6 +163,8 @@ Thanks to the people who helped with it:
 
 * Art: Reddit [u/jibijib][15]
 * Code: Reddit [u/sequenceGeek][16], Reddit [u/Xoipos][17] and [everyone else who contributed][18]
+
+Did I miss crediting you here? [Reach out to me][8] and I will add you.
 
 # Support the game
 
