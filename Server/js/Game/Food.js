@@ -2,15 +2,18 @@
  * This file is part of Open Ant, under the GNU General Public License,
  * version 3 or later.
  *
- * Paints the food: bright green balls that glow in the middle and get dark
- * towards the edge, the way everybody remembers them from SimAnt. Up to four of
- * them lie on a tile, so close that a pile looks like one. They are made dot by
- * dot at the size of the other pictures.
+ * Paints the food: round berries, green where the light falls and teal in the
+ * shade, with a white shine. Teal is the opposite of the brown of the ground, so
+ * they are easy to see. Up to four of them lie on a tile, so close that a pile
+ * looks like one. They are made dot by dot at the size of the other pictures.
  */
 (function(root){
 
 //from the edge to the middle, and how far from the middle each one starts
-var GREENS = [[0, 66, 0], [0, 104, 0], [0, 146, 0], [0, 190, 0], [16, 226, 10], [40, 255, 24]], RINGS = [0.92, 0.76, 0.6, 0.44, 0.27];
+var LIGHT = [[24, 64, 10], [40, 96, 16], [62, 130, 22], [86, 162, 30], [112, 190, 42], [138, 212, 58]];
+var SHADE = [[4, 46, 58], [8, 74, 90], [14, 106, 122], [26, 138, 150], [50, 170, 176], [96, 202, 200]], RINGS = [0.92, 0.76, 0.6, 0.44, 0.27];
+//how white the dots of the shine are: [x, y, part]
+var SHINE = [[5, 4, 1], [6, 4, 1], [5, 5, 1], [4, 5, 0.55], [6, 5, 0.55], [7, 4, 0.45], [5, 3, 0.4]], SMALL_SHINE = [[3, 2, 1], [2, 3, 0.5], [3, 3, 0.5]];
 
 var RADIUS = 8;
 //Where the four balls of a tile lie: rows a little out of line, or a pile would
@@ -24,7 +27,7 @@ var PLACES = [
 //which of them is there first. It is the last one to go
 var ORDER = [[0, 1, 2, 3], [3, 2, 1, 0], [1, 0, 3, 2], [2, 3, 0, 1], [1, 3, 0, 2], [2, 0, 3, 1]];
 
-function paint(size, ball){
+function paint(size, ball, shine){
 	var canvas = document.createElement('canvas');
 	canvas.width = canvas.height = size;
 	var c = canvas.getContext('2d'), pixels = c.createImageData(size, size);
@@ -35,9 +38,14 @@ function paint(size, ball){
 			//the light is a little above the middle, and to the left as on the rocks
 			var far = Math.max(Math.hypot(nx + 0.12, ny + 0.17), Math.hypot(nx, ny) * 0.97), ring = 0;
 			while(ring < RINGS.length && far < RINGS[ring]) ring++;
-			for(var i = 0; i < 3; i++) pixels.data[(y * size + x) * 4 + i] = GREENS[ring][i];
+			//from the light to the shade in five steps, from the top left to the bottom right
+			var part = Math.round(5 * Math.max(0, Math.min(1, ((x + y) / (2 * size - 2) - 0.22) / 0.56))) / 5;
+			for(var i = 0; i < 3; i++) pixels.data[(y * size + x) * 4 + i] = LIGHT[ring][i] + (SHADE[ring][i] - LIGHT[ring][i]) * part;
 			pixels.data[(y * size + x) * 4 + 3] = 255;
 		}
+	shine.forEach(function(dot){
+		for(var i = 0, k = (dot[1] * size + dot[0]) * 4; i < 3; i++) pixels.data[k + i] += (255 - pixels.data[k + i]) * dot[2];
+	});
 	c.putImageData(pixels, 0, 0);
 	return canvas;
 }
@@ -52,8 +60,8 @@ function mix(n){
 var Food = {}, ball = null, bite = null;
 
 Food.prepare = function(){
-	ball = paint(2 * RADIUS, [RADIUS, RADIUS, RADIUS]);
-	bite = paint(10, [5, 5, 4.6]);
+	ball = paint(2 * RADIUS, [RADIUS, RADIUS, RADIUS], SHINE);
+	bite = paint(10, [5, 5, 4.6], SMALL_SHINE);
 };
 
 //Draws the balls on a tile. How they lie depends on the tile alone, so those

@@ -310,7 +310,7 @@ GameController.prototype.goTo = function(p){
 	this.sim.command('me', {type: 'scent', on: this.view.show_scent});
 	$('yard').hidden = true;
 	$('messages').textContent = '';
-	this.say(this.sim.house ? 'You are in the house now. Watch out for feet and bug spray.' : 'You lead this colony now.');
+	this.notice(this.sim.house ? 'You are in the house now. Watch out for feet and bug spray.' : 'You lead this colony now.');
 	this.keep();
 };
 
