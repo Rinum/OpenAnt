@@ -3,6 +3,8 @@
 var assert = require('assert');
 var Sim = require('../js/Game/Sim.js');
 var Yard = require('../js/Game/Yard.js');
+var Ahead = require('../js/Game/Ahead.js').Ahead;
+var Net = require('../js/Game/Net.js').Net;
 var W = Sim.W, H = Sim.H, LAYER = Sim.LAYER;
 
 var tests = {}, only = process.argv[2];
@@ -1589,6 +1591,172 @@ tests['a patch in the house has both colonies or one'] = function(){
 	assert.strictEqual(yard.sim.count(1), 90);
 	assert(yard.sim.colonies[1].tunnels >= 90, 'no room for them');
 	for(i = 0; i < 60 * Sim.TPS && !yard.lost; i++) yard.tick();
+};
+
+//A guest at so many ticks from the host, who sends the yellow ant to and fro.
+//The first order is never given: no picture has come yet.
+//Returns how far its ant was from where the host had it, the same time after the order.
+function guest(sim, up, down, orders, wait, uneven){
+	var ahead = new Ahead(), mail = [], sent = 0, heard = [0, 0], line = [], far = [], stops = 0, slow = 0, stop = ahead.stop;
+	var view = {food: []}, me = sim.players.me.ant, shown = null, seen = null, was = null, jumps = 0, back = 0;
+	ahead.stop = function(time){ stops++; stop.call(ahead, time); };
+	for(var t = 0; t < orders.length * wait; t++){
+		var time = t * 50;
+		if(t % wait === 0 && ahead.newest){
+			var tile = orders[t / wait](sim), command = {type: 'move', x: tile % W, y: Math.floor(tile / W)};
+			mail.push({at: t + up + (uneven ? sent * 7 % 3 : 0), command: command});
+			ahead.order(command, ++sent, time, view, ahead.place(me.id, shown, time), (up + down) * 50);
+			var goal = sim.nearestOpen(tile);
+			if(ahead.id < 0) slow++;
+			else if(ahead.goal !== goal) slow++;
+		}
+		while(mail.length && mail[0].at <= t){
+			heard = [heard[0] + 1, sim.now + 1];
+			sim.command('me', mail.shift().command);
+		}
+		me.hp = 1e6;		//no enemy stops it
+		sim.tick();
+		var picture = sim.snapshot('me', seen);
+		seen = picture.version;
+		picture.heard = heard;
+		line.push(picture);
+		if(line.length <= down) continue;
+		picture = line.shift();
+		if(picture.terrain){
+			view.terrain = Sim.terrainOf(picture.terrain);
+			view.entrances = picture.entrances;
+		}
+		ahead.hear(picture, time);
+		var ant = Sim.unpack(picture.ants).filter(function(a){ return a.id === me.id; })[0];
+		shown = [ant.x, ant.y];
+		var place = ahead.place(me.id, shown, time);
+		assert(isFinite(place[0]) && isFinite(place[1]));
+		far.push(Math.hypot(place[0] - shown[0], place[1] - shown[1]));
+		//through an entrance, and any other step that is too far for an ant
+		var gone = was ? Math.hypot(place[0] - was[0], place[1] - was[1]) : 0;
+		if(was && (place[1] < H * Sim.TILE) !== (was[1] < H * Sim.TILE)) jumps++;
+		else if(gone > 30) back++;
+		was = place;
+		ahead.settle(picture, shown, time);
+	}
+	return {jumps: jumps, back: back, stops: stops, slow: slow, most: Math.max.apply(null, far), end: far[far.length - 1], ahead: ahead};
+}
+
+tests['a guest sends the yellow ant ahead of the host, and it goes the same way'] = function(){
+	[[2, 3], [5, 7], [0, 1]].forEach(function(delay){
+		var sim = game({seed: 3 + delay[0]});
+		alone(sim);
+		flat(sim);
+		var ant = sim.players.me.ant, seed = 5;
+		ant.at = 10 * W + 20;
+		ant.next = -1;
+		ant.energy = 1e9;
+		for(var i = 0; i < 160; i++) sim.terrain[(i * 7919) % LAYER] = Sim.BOULDER;
+		sim.terrain[ant.at] = 0;
+		function somewhere(){
+			seed = seed * 16807 % 2147483647;
+			return seed % LAYER;
+		}
+		//new orders while it is still on its way, and time to arrive
+		[7, 23, 420].forEach(function(wait){
+			var orders = [];
+			for(var i = 0; i < (wait > 100 ? 10 : 40); i++) orders.push(somewhere);
+			sim.bugs = [];
+			sim.spider = null;
+			var out = guest(sim, delay[0], delay[1], orders, wait);
+			assert.strictEqual(out.stops, 0, 'went another way than the host: ' + out.stops + ' times, delay ' + delay + ', every ' + wait);
+			assert.strictEqual(out.slow, 0, 'did not go at once');
+			//7 pixels a tick, for as long as the answer takes
+			assert(out.most <= (delay[0] + delay[1] + 3) * 7 * 1.5 + 32, 'too far ahead: ' + out.most);
+			if(wait > 400) assert.strictEqual(out.end, 0);
+			//a line that is not even: now and then another way, but hardly ever back to the host
+			out = guest(sim, delay[0], delay[1], orders, wait, true);
+			assert.strictEqual(out.slow, 0);
+			assert(out.stops <= 2, 'gave up ' + out.stops + ' times, delay ' + delay + ', every ' + wait);
+		});
+	});
+};
+
+tests['a guest sees the yellow ant go through an entrance in one go'] = function(){
+	var sim = game({seed: 4});
+	alone(sim);
+	flat(sim);
+	var ant = sim.players.me.ant, home = sim.entrances.filter(function(e){ return e.side === 0; })[0];
+	ant.at = home.top + 6;
+	ant.next = -1;
+	var deep = sim.colonies[0].queen.at, up = home.top + 9, way = [null, function(){ return deep; }, function(){ return up; }, function(){ return deep; }];
+	var out = guest(sim, 3, 4, way, 400);
+	assert.strictEqual(out.slow, 0);
+	assert.strictEqual(out.end, 0);
+	assert(out.jumps === 3 && out.back === 0, 'layers ' + out.jumps + ', back ' + out.back);
+};
+
+tests['a guest lets go of the yellow ant when the host has it somewhere else'] = function(){
+	var sim = game();
+	alone(sim);
+	flat(sim);
+	var ant = sim.players.me.ant;
+	ant.at = 10 * W + 20;
+	ant.next = -1;
+	var orders = [function(){ return 10 * W + 40; }, function(){
+		return 10 * W + 60;
+	}, function(sim){
+		//a wind blows it away
+		ant.at = 25 * W + 10;
+		ant.next = -1;
+		ant.path = null;
+		return 25 * W + 12;
+	}];
+	var out = guest(sim, 3, 3, orders, 80);
+	assert(out.stops >= 1, 'did not notice');
+	assert.strictEqual(out.end, 0);
+	assert.strictEqual(out.ahead.id, -1);
+};
+
+tests['small pictures tell the same, in any order'] = function(){
+	var sim = game({seed: 11}), to = {}, seen = null, line = [], i, count = 0, big = 0;
+	sim.addPlayer('friend', Sim.RED);
+	var from = Object.create(Net.prototype);
+	from.known = {};
+	from.soon = {};
+	from.whole = 0;
+	for(i = 0; i < 600; i++){
+		sim.tick();
+		if(i === 300) sim.command('me', {type: 'look', id: sim.ants[0].id});
+		if(i === 400) sim.command('me', {type: 'look', id: null});
+		var full = sim.snapshot('me', seen);
+		seen = full.version;
+		full.again = null;
+		full.game = 1;
+		var bytes = Net.toBytes(Net.pack(to, full));
+		big += bytes.byteLength;
+		delete full.version;
+		line.push({bytes: bytes, full: JSON.parse(JSON.stringify(full))});
+		if(line.length < 3 && i < 599) continue;
+		//sometimes the second one is faster
+		if(i > 10 && i % 7 === 0 && line.length > 1) line.unshift(line.splice(1, 1)[0]);
+		var next = line.shift(), out = from.unpack(Net.fromBytes(next.bytes));
+		assert.deepStrictEqual(out.ants, next.full.ants);
+		assert.strictEqual(out.tick, next.full.tick);
+		if(i % 7 !== 0 && (i - 1) % 7 !== 0){
+			if(!next.full.look) next.full.look = out.look;		//null or nothing
+			assert.deepStrictEqual(JSON.parse(JSON.stringify(out)), JSON.parse(JSON.stringify(next.full)));
+			count++;
+		}
+	}
+	assert(count > 400);
+	assert(big / 600 < 1000, 'pictures of ' + big / 600 + ' bytes');
+	//ids in any order, and large ones
+	var ants = [5, 1, 3, 4294967295, 70000, 7, 69999, 0];
+	assert.deepStrictEqual(Net.fromBytes(Net.toBytes({head: {n: 1}, news: '{}', ants: ants})).ants, ants);
+	//one that overtakes the very first
+	var late = Object.create(Net.prototype), host = {};
+	late.known = {};
+	late.soon = {};
+	late.whole = 0;
+	var a = Net.pack(host, {tick: 1, game: 1, food: [1], side: 0, ants: []}), b = Net.pack(host, {tick: 2, game: 1, food: [2], side: 0, ants: []});
+	assert.strictEqual(late.unpack(b), null);
+	assert.deepStrictEqual(late.unpack(a).food, [2]);
 };
 
 var failed = 0, part = /^(\d+)\/(\d+)$/.exec(only || '');
