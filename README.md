@@ -152,8 +152,19 @@ You can look for information at:
 OpenAnt is inspired by [SimAnt][1], the 1991 game by Maxis, designed by Will Wright. It is a fan project and has no
 connection to Maxis or its owners.
 
-Did your art, music, code or anything else from the [2011 version][7] end up in this game? [Reach out to me][8] and I will
-add you here.
+## In this game
+
+* Some of the game and UI art: Reddit [u/jibijib][15]
+
+Did you draw any of the pictures, or make anything else that is in the game? [Reach out to me][8] and I will add you here.
+
+## The prototype
+
+OpenAnt started in 2011 as an [early prototype][7], little more than an ant that could walk around, and was never finished.
+Thanks to the people who helped with it:
+
+* Art: Reddit [u/jibijib][15]
+* Code: Reddit [u/sequenceGeek][16], Reddit [u/Xoipos][17] and [everyone else who contributed][18]
 
 # Support the game
 
@@ -176,3 +187,7 @@ OpenAnt is free, all of it, and stays that way. If you enjoy it, you can [buy me
 [12]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-windows.exe
 [13]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-mac.zip
 [14]: https://buymeacoffee.com/rinum
+[15]: https://www.reddit.com/user/jibijib
+[16]: https://www.reddit.com/user/sequenceGeek
+[17]: https://www.reddit.com/user/Xoipos
+[18]: https://github.com/Rinum/OpenAnt/graphs/contributors
