@@ -1231,9 +1231,11 @@ Sim.prototype.runAlarmed = function(ant, colony){
 	return true;
 };
 
-//One step towards an enemy close by. Returns false when there is none.
+//One step towards an enemy close by. Returns false when there is none. Only those
+//who would bite a spider or an ant lion go there, or they would stand around it
+//and wait to be eaten.
 Sim.prototype.charge = function(ant, radius){
-	var from = ant.at, best = -1, closest = radius + 1, count = 0;
+	var from = ant.at, best = -1, closest = radius + 1, count = 0, brave = this.brave(ant);
 	function look(at){
 		var distance = apart(from, at);
 		if(distance < closest){
@@ -1246,10 +1248,10 @@ Sim.prototype.charge = function(ant, radius){
 	for(i = 0; i < this.ants.length; i++)
 		if(this.ants[i].side !== ant.side && (n = look(this.ants[i].at)) && this.pick(n) === 0)
 			best = this.ants[i].at;
-	if(this.spider && (n = look(this.spider.at)) && this.pick(n) === 0)
+	if(brave && this.spider && (n = look(this.spider.at)) && this.pick(n) === 0)
 		best = this.spider.at;
 	for(i = 0; i < this.bugs.length; i++)
-		if(this.bugs[i].kind !== Sim.SOW_BUG && (n = look(this.bugs[i].at)) && this.pick(n) === 0)
+		if((this.bugs[i].kind === Sim.CATERPILLAR || brave && this.bugs[i].kind === Sim.ANT_LION) && (n = look(this.bugs[i].at)) && this.pick(n) === 0)
 			best = this.bugs[i].at;
 	if(best < 0)
 		return false;
