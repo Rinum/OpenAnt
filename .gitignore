@@ -10,3 +10,6 @@ error
 nbproject
 *.log
 logs
+/Desktop/node_modules
+/Desktop/game
+/Desktop/dist

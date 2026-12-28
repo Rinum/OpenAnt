@@ -35,9 +35,10 @@
 		<script src="js/Game/Net.js"></script>
 		<script src="js/Game/Sound.js"></script>
 		<script src="js/openant.js"></script>
+		<script src="js/app.js"></script>
 		<script src="js/windows.js"></script>
 	</head>
-	<body onload="OpenAnt = new Prime(); OpenAnt.run();">
+	<body>
 		<div id="loading">Loading...</div>
 		<div id="game">
 			<div id="panel_box">
@@ -179,6 +180,13 @@
 				<h1><canvas id="logo" width="290" height="74" role="img" aria-label="OpenAnt"></canvas></h1>
 				<p>Raise a colony. Defeat the other queen.</p>
 				<p id="menu_error" role="alert"></p>
+				<div id="update" role="status" hidden>
+					<b>A new version of the game is ready.</b>
+					<div class="row">
+						<button id="update_now" class="button">Restart now</button>
+						<button id="update_later" class="button">Later</button>
+					</div>
+				</div>
 				<button id="resume" class="button" hidden>Back to the game</button>
 				<p class="invited">This link leads to a game with your friends.</p>
 				<button id="join" class="button invited">Join your friend's game</button>
@@ -203,6 +211,10 @@
 					<button id="friends_teams" class="button">Black against red</button>
 					<button id="friends_together" class="button">All against the computer</button>
 				</div>
+				<div id="friend_row" class="row other" hidden>
+					<input id="friend_link" aria-label="Link from a friend" placeholder="Link from a friend" autocomplete="off" spellcheck="false">
+					<button id="friend_join" class="button">Join</button>
+				</div>
 				<button id="last_room" class="button other" title="The room with your friends where you played last" hidden>Back to the last room</button>
 				<p class="small">Online, players' browsers connect to each other directly, so other players could find out your IP address.</p>
 				<hr>
@@ -210,6 +222,16 @@
 					<button id="not_join" class="button invited">Play something else</button>
 					<button id="menu_experiment" class="button other">Experiment</button>
 					<button id="menu_help" class="button">How to play</button>
+				</div>
+				<div id="app" class="small" hidden>
+					<div class="row">
+						<button id="app_check" class="button">Check for updates</button>
+						<button id="app_full" class="button" title="Also with the key F11">Full screen</button>
+					</div>
+					<div id="app_text" role="status"></div>
+					<label><input id="app_auto" type="checkbox"> Look for new versions by itself</label>
+					<div id="app_new" hidden>There is a new app, too. <button id="app_get" class="button">Download it</button></div>
+					<div id="app_version"></div>
 				</div>
 				<p class="small"><a href="https://github.com/Rinum/OpenAnt">Open source</a>, inspired by SimAnt.</p>
 			</div>

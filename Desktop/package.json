@@ -1,0 +1,75 @@
+{
+  "name": "openant",
+  "productName": "OpenAnt",
+  "version": "1.1.6",
+  "shell": 1,
+  "private": true,
+  "description": "An open source game inspired by SimAnt. Lead an ant colony against another, alone or with others.",
+  "homepage": "https://rinum.github.io/OpenAnt/",
+  "repository": "github:Rinum/OpenAnt",
+  "license": "GPL-3.0-or-later",
+  "author": "Rinum <Rinum@users.noreply.github.com>",
+  "main": "main.js",
+  "scripts": {
+    "game": "node version.js bundle",
+    "start": "npm run game && electron .",
+    "test": "node test/updates.js",
+    "dist": "npm run game && electron-builder --publish never"
+  },
+  "build": {
+    "appId": "io.github.rinum.openant",
+    "files": [
+      "main.js",
+      "preload.js",
+      "updates.js",
+      "package.json",
+      "game/**/*"
+    ],
+    "extraFiles": [
+      {
+        "from": "../gpl-3.0.txt",
+        "to": "LICENSE.OpenAnt.txt"
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "publish": null,
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "executableName": "openant",
+      "artifactName": "OpenAnt-linux.${ext}",
+      "category": "Game",
+      "synopsis": "Ant colony game inspired by SimAnt",
+      "maintainer": "Rinum <Rinum@users.noreply.github.com>"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "OpenAnt-windows.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": "universal"
+        }
+      ],
+      "artifactName": "OpenAnt-mac.${ext}",
+      "category": "public.app-category.simulation-games",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "portable": {
+      "splashImage": "build/splash.bmp"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

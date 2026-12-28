@@ -29,6 +29,28 @@ friends you played with.
 On a computer the game goes on while its tab or window is in the background, also for the player who runs it. Phones stop
 pages that are not on the screen. Then another player runs the game, and you are back in it when you return.
 
+# As an app
+
+It needs no installation in a browser, but there is also an app for computers. It works without internet, and the game in it
+updates itself.
+
+| | |
+|---|---|
+| Zorin OS, Ubuntu, Linux Mint, Debian | [OpenAnt-linux.deb][10] |
+| Other Linux | [OpenAnt-linux.AppImage][11] |
+| Windows | [OpenAnt-windows.exe][12] |
+| Mac | [OpenAnt-mac.zip][13] |
+
+* **Linux:** open the `.deb` file and press Install. On Ubuntu 24.04 and what is made from it, like Zorin OS 18, take this one:
+  a security rule there stops the AppImage. To use the AppImage elsewhere, allow it to run as a program first.
+* **Windows** does not know who made it. Press *More info*, then *Run anyway*. It takes a moment to start.
+* **Mac:** unpack it and open the app. The first time, macOS refuses: go to *System Settings*, *Privacy & Security*, and
+  press *Open Anyway*.
+
+The app looks for a new version of the game when it starts and every few hours. It never interrupts a game: the menu says when
+one is ready. There you can also check yourself, or switch that off. Friends in the app and in browsers play together. To join
+a friend from the app, paste the link in the menu.
+
 # Try it on your computer
 
 You need [Node.js][3], only to serve the files:
@@ -43,6 +65,9 @@ Then open <http://127.0.0.1:8088/>.
 The `gh-pages` branch is what <https://rinum.github.io/OpenAnt/> shows. To put the game somewhere else, copy these from the
 `Server` folder to any web space: `index.html`, `favicon.ico`, `css`,
 `images`, `js`, `music` and `sounds`. There is no server program and no database.
+
+The desktop apps get new versions of the game from there. They look at `version.json`, so make that anew every time, after
+committing the changes: `node Desktop/version.js <folder that is published>`.
 
 Online games need none either. The browser of one player runs the game and the others connect straight to it (WebRTC).
 If that player leaves, another one carries on. The free public [PeerJS][4] service introduces the browsers to each
@@ -73,6 +98,7 @@ Good to know:
   recordings, all free of rights, and where they come from.
 * `Server/js/Game/Net.js`: rooms, quick match, and moving a game to another player.
 * `Server/js/openant.js`: puts it together, mouse, keys and the panel.
+* `Server/js/app.js`: starts the game, and what is different in the desktop app.
 * `Server/js/windows.js`: the graphs and the map of the yard.
 * `Server/js/Prime`: the small framework underneath.
 
@@ -80,6 +106,24 @@ Tests of the rules, and computer against computer:
 
     node test/sim.js
     node test/balance.js
+
+The folder `Desktop` has the app around the game, made with [Electron][9]:
+
+* `Desktop/main.js`: the window. The game runs in it as in a browser, without access to the computer.
+* `Desktop/preload.js`: the few things that the game may ask of the app.
+* `Desktop/updates.js`: fetches new versions of the game, and goes back when one does not start.
+
+To try the app, to test the updates, and to build it for the system you are on (the result is in `Desktop/dist`):
+
+    cd Desktop
+    npm install
+    npm start
+    npm test
+    npm run dist
+
+GitHub builds all of them when a release is published, see `.github/workflows/apps.yml`. Name the release like `v1.2.3`.
+When something in `Desktop` changes that people need, make `shell` in `Desktop/package.json` one higher: the apps then say
+that there is a new one to download.
 
 # Support and documentation
 
@@ -116,3 +160,8 @@ add you here.
 [6]: http://www.gnu.org/copyleft/gpl.html
 [7]: https://github.com/Rinum/OpenAnt/tree/08d1686/Deprecated
 [8]: https://github.com/Rinum/OpenAnt/issues
+[9]: https://www.electronjs.org/
+[10]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-linux.deb
+[11]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-linux.AppImage
+[12]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-windows.exe
+[13]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-mac.zip

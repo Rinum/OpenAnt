@@ -407,6 +407,14 @@ body.online #pause, body.online #speed, body.online #experiment{ display: none; 
 }
 .window hr{ border: 0; border-top: 1px solid #888; margin: 12px 0; }
 .small{ font-size: 12px; color: #333; }
+/* only in the desktop app */
+#update{ margin: 8px 0; padding: 8px 10px 4px; background: #f3e27a; border: 1px solid #a08a1c; }
+#friend_link{ flex: 1; min-width: 0; min-height: 38px; }
+.window #friend_join{ flex: none; width: auto; padding: 0 18px; }
+#app{ margin-top: 6px; line-height: 1.6; }
+#app label{ display: block; }
+#app label input{ min-height: 0; vertical-align: middle; }
+#app_text{ font-weight: bold; }
 #menu_error{ color: #a00000; font-weight: bold; min-height: 0; margin: 4px 0; }
 #help > div{ max-width: 560px; text-align: left; line-height: 1.45; }
 #help h2, #help .button{ text-align: center; }

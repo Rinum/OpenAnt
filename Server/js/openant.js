@@ -75,6 +75,7 @@ GameController.prototype.init = function(){
 		game.demo();
 		game.openMenu();
 		$('loading').hidden = true;
+		game.bindApp();
 	}, function(file){
 		$('loading').textContent = 'Could not load ' + file + '. Please reload the page.';
 	});
@@ -256,7 +257,7 @@ GameController.prototype.showRoom = function(name, is_public){
 	if(this.room !== name) this.showInvite(!is_public);
 	this.room = name;
 	if(!is_public){
-		$('room_link').value = window.location.href.split('#')[0] + '#' + name;
+		$('room_link').value = this.address() + '#' + name;
 		window.history.replaceState(null, '', '#' + name);
 		remember('room', name);
 	}
@@ -824,7 +825,11 @@ GameController.prototype.bindPanel = function(){
 		$('waiting').hidden = true;
 		if(game.net) game.net.play();
 	});
-	click('waiting_reload', function(){ window.location.reload(); });
+	click('waiting_reload', function(){
+		if(!window.OpenAntApp) return window.location.reload();
+		game.leave();		//there the menu has the new version
+		window.OpenAntApp.check();
+	});
 	click('menu_experiment', function(){ game.startLocal({experiment: true}); });
 	click('menu_help', function(){ $('help').hidden = false; });
 	click('again', function(){
