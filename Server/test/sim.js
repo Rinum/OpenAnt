@@ -953,6 +953,24 @@ tests['sow bugs roll up, and nothing else'] = function(){
 	assert.strictEqual(guards.filter(function(a){ return sim.ants.indexOf(a) >= 0; }).length, 6);
 };
 
+tests['soldiers on patrol do not gather around an ant lion or a spider'] = function(){
+	[1, 2, 3].forEach(function(seed){
+		var sim = new Sim({seed: seed}), looks = 0, crowds = 0;
+		for(var i = 0; i < 8 * 60 * Sim.TPS && !sim.over; i++){
+			sim.tick();
+			if(i % 40 || i < 60 * Sim.TPS) continue;
+			sim.bugsOf(Sim.ANT_LION).concat(sim.spider || []).forEach(function(beast){
+				looks++;
+				if(sim.ants.filter(function(ant){
+					return ant.patrol && !ant.alarmed && !ant.called && !ant.raiding && Math.abs(ant.at % W - beast.at % W) <= 2 &&
+						Math.abs(Math.floor(ant.at / W) - Math.floor(beast.at / W)) <= 2;
+				}).length >= 4) crowds++;
+			});
+		}
+		assert(looks > 100 && crowds < looks * 0.04, crowds + ' crowds in ' + looks + ' looks');
+	});
+};
+
 tests['an ant lion eats who walks into its pit'] = function(){
 	var sim = outside(10 * W + 14), pit = 10 * W + 20;
 	sim.digPit(pit);
