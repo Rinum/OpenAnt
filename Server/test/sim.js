@@ -1596,17 +1596,17 @@ tests['a patch in the house has both colonies or one'] = function(){
 //A guest at so many ticks from the host, who sends the yellow ant to and fro.
 //The first order is never given: no picture has come yet.
 //Returns how far its ant was from where the host had it, the same time after the order.
-function guest(sim, up, down, orders, wait, uneven){
+function guest(sim, up, down, orders, wait, uneven, type){
 	var ahead = new Ahead(), mail = [], sent = 0, heard = [0, 0], line = [], far = [], stops = 0, slow = 0, stop = ahead.stop;
 	var view = {food: []}, me = sim.players.me.ant, shown = null, seen = null, was = null, jumps = 0, back = 0;
 	ahead.stop = function(time){ stops++; stop.call(ahead, time); };
 	for(var t = 0; t < orders.length * wait; t++){
 		var time = t * 50;
 		if(t % wait === 0 && ahead.newest){
-			var tile = orders[t / wait](sim), command = {type: 'move', x: tile % W, y: Math.floor(tile / W)};
+			var tile = orders[t / wait](sim), command = {type: type || 'move', x: tile % W, y: Math.floor(tile / W)};
 			mail.push({at: t + up + (uneven ? sent * 7 % 3 : 0), command: command});
 			ahead.order(command, ++sent, time, view, ahead.place(me.id, shown, time), (up + down) * 50);
-			var goal = sim.nearestOpen(tile);
+			var goal = type ? ahead.goal : sim.nearestOpen(tile);
 			if(ahead.id < 0) slow++;
 			else if(ahead.goal !== goal) slow++;
 		}
@@ -1689,6 +1689,47 @@ tests['a guest sees the yellow ant go through an entrance in one go'] = function
 	assert.strictEqual(out.slow, 0);
 	assert.strictEqual(out.end, 0);
 	assert(out.jumps === 3 && out.back === 0, 'layers ' + out.jumps + ', back ' + out.back);
+};
+
+tests['a guest sends the yellow ant ahead to dig, and it does not slide'] = function(){
+	[[2, 3], [5, 6], [1, 1]].forEach(function(delay){
+		var sim = game({seed: 8 + delay[0]}), orders = [null];
+		alone(sim);
+		flat(sim);
+		var ant = sim.players.me.ant, deep = sim.colonies[0].queen.at, dug = sim.version.map;
+		ant.at = deep;
+		ant.next = -1;
+		for(var i = 0; i < 24; i++) orders.push(function(i){
+			return function(){
+				//somewhere in the dirt of our nest, and now and then the grass on top
+				return i % 8 === 7 ? LAYER + 4 + i : LAYER + W * (3 + i * 5 % 24) + 3 + i * 11 % 26;
+			};
+		}(i));
+		var out = guest(sim, delay[0], delay[1], orders, 60, false, 'act');
+		assert(sim.version.map > dug + 10, 'nothing dug');
+		assert.strictEqual(out.slow, 0, 'did not go at once');
+		assert.strictEqual(out.back, 0, 'jumped');
+		assert(out.stops <= 2, 'gave up ' + out.stops + ' times, delay ' + delay);
+	});
+};
+
+tests['a guest clicks where the yellow ant stands, or where it can not go'] = function(){
+	var sim = game({seed: 6});
+	alone(sim);
+	flat(sim);
+	var ant = sim.players.me.ant, i;
+	ant.at = 10 * W + 20;
+	ant.next = -1;
+	//a ring of boulders around a place
+	for(i = 0; i < 25; i++) if(i !== 12) sim.terrain[(18 + Math.floor(i / 5)) * W + 40 + i % 5] = Sim.BOULDER;
+	function own(){ return ant.at; }
+	function shut(){ return 20 * W + 42; }
+	['move', 'act'].forEach(function(type){
+		var out = guest(sim, 3, 4, [null, own, own, shut, function(){ return 10 * W + 30; }, shut, own], 60, false, type);
+		assert.strictEqual(out.back, 0);
+		assert.strictEqual(out.end, 0);
+		assert.strictEqual(out.ahead.id, -1);
+	});
 };
 
 tests['a guest lets go of the yellow ant when the host has it somewhere else'] = function(){
