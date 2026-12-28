@@ -279,7 +279,11 @@ GameController.prototype.startOnline = function(room, invited){
 				$('waiting').hidden = true;
 				game.take(snapshot, span);
 			},
-			role: function(host){ game.is_host = host; },
+			role: function(host){
+				game.is_host = host;
+				game.view.ahead = host ? null : new Ahead();
+			},
+			heard: function(snapshot){ if(game.view.ahead) game.view.ahead.hear(snapshot, performance.now()); },
 			room: function(name, is_public){ game.showRoom(name, is_public); },
 			failed: function(text){
 				game.net = null;		//it has closed itself. The link stays, to try again
@@ -354,10 +358,15 @@ GameController.prototype.leave = function(){
 
 GameController.prototype.command = function(command){
 	if(this.is_demo) return;
+	var view = this.view, time = performance.now(), me = view.now && view.now.you;
 	if(this.net && (command.type === 'move' || command.type === 'act'))
-		this.view.aim = {tile: command.y * Sim.W + command.x, until: performance.now() + 700};
-	if(this.net) this.net.command(command);
-	else if(this.sim) this.sim.command('me', command);
+		view.aim = {tile: command.y * Sim.W + command.x, until: time + 700};
+	if(this.net){
+		var n = this.net.command(command);
+		if(n && view.ahead) view.ahead.order(command, n, time, view, me && view.positions(time)[me.id], this.net.ping);
+	} else if(this.sim){
+		this.sim.command('me', command);
+	}
 };
 
 //Prime calls this before every frame.
@@ -392,6 +401,7 @@ GameController.prototype.run = function(){
 
 GameController.prototype.take = function(snapshot, span){
 	var restarted = this.view.now && snapshot.tick < this.view.now.tick;
+	if(!this.net) this.view.ahead = null;
 	if(restarted){
 		this.said = 0;
 		this.history = [];

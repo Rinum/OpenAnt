@@ -28,9 +28,10 @@ var PREFIX = 'openant-3-';		//change the number when old and new versions can no
 var VERSION = /(\d+)-$/.exec(PREFIX)[1] * 1;
 var PUBLIC_ROOMS = 8;
 var MAX_PLAYERS = 8;
-var SNAPSHOT_TICKS = 2;			//10 a second
-var CROWD_TICKS = 4;			//5 a second, when there are more guests than
+var SNAPSHOT_TICKS = 1;			//20 a second
+var CROWD_TICKS = 2;			//10 a second, when there are more guests than
 var CROWD = 3;
+var UNPACKED = 2;				//only half as many for a guest with an older version, who gets them unpacked
 var MOST_DELAY = 400;			//milliseconds that a guest may stay behind to keep the ants walking evenly
 var SAVE_SECONDS = 5;
 var CONNECT_TIMEOUT = 9000;
@@ -72,6 +73,8 @@ Net.PUBLIC = 'public-';
 var MOST_SAVE = 4e6;	//characters. A real one is much smaller
 var NEWS = ['terrain', 'entrances', 'food', 'stats', 'surface_food', 'scent'];	//only in some of the pictures
 var MOST_WAITING = 40000;	//bytes. A save and a few pictures of the game
+var MOST_PACKED = 12000;	//the same for who gets small pictures, and the save in pieces
+var PIECES = 40, PIECE_TICKS = 2, LEAST_PIECE = 1000;	//so a save is there before the next one
 
 //A connection does not take messages over 16 KB. Bigger ones go in parts.
 var PART = 7000;
@@ -94,10 +97,80 @@ function fastWay(connection){
 	}
 }
 function sendFast(guest, message){
+	if(guest.packs) return sendPacked(guest, message.snapshot);
 	var text = JSON.stringify(message);
 	if(guest.fast && guest.fast.readyState === 'open' && text.length < 2 * PART)
 		try { return guest.fast.send(text); } catch(e){}
 	send(guest.connection, message);
+}
+
+//Small pictures. Of what a guest knows already only the changes go along, and the
+//ants are numbers of a few bytes. So most pictures fit in one packet of the
+//network, or two, and arrive sooner. Pictures can overtake each other: they have
+//numbers, and nothing that is told gets lost.
+Net.pack = function(guest, snapshot){
+	var told = guest.told, parts = [], key, text;
+	var head = {n: guest.pictures = (guest.pictures || 0) + 1, tick: snapshot.tick, game: snapshot.game};
+	if(!told){
+		told = guest.told = {};
+		head.whole = 1;
+	}
+	for(key in snapshot){
+		if(key === 'ants' || key === 'version' || head[key] !== undefined || snapshot[key] === undefined) continue;
+		text = JSON.stringify(snapshot[key]);
+		if(NEWS.indexOf(key) < 0){
+			if(told[key] === text) continue;
+			told[key] = text;
+		}
+		parts.push(JSON.stringify(key) + ':' + text);
+	}
+	for(key in told)
+		if(snapshot[key] === undefined && told[key] !== 'null'){
+			told[key] = 'null';
+			parts.push(JSON.stringify(key) + ':null');
+		}
+	return {head: head, news: '{' + parts.join(',') + '}', ants: snapshot.ants};
+};
+
+//the length of the text, the text, and for every ant how much its id is more than
+//the one before and the rest of it, see Sim.unpack
+Net.toBytes = function(picture){
+	var text = new TextEncoder().encode(JSON.stringify(picture.head) + '\n' + picture.news), ants = picture.ants;
+	var bytes = new Uint8Array(4 + text.length + ants.length / 2 * 9), view = new DataView(bytes.buffer), at = 4 + text.length, last = 0;
+	view.setUint32(0, text.length);
+	bytes.set(text, 4);
+	for(var i = 0; i < ants.length; i += 2){
+		var more = ants[i] - last;
+		last = ants[i];
+		more = more < 0 ? -2 * more - 1 : 2 * more;
+		for(; more > 127; more = Math.floor(more / 128)) bytes[at++] = more % 128 + 128;
+		bytes[at++] = more;
+		view.setUint32(at, ants[i + 1]);
+		at += 4;
+	}
+	return bytes.slice(0, at).buffer;
+};
+
+Net.fromBytes = function(buffer){
+	var view = new DataView(buffer), length = view.getUint32(0), at = 4 + length, ants = [], last = 0;
+	var text = new TextDecoder().decode(new Uint8Array(buffer, 4, length)).split('\n');
+	while(at < buffer.byteLength){
+		for(var more = 0, size = 1, byte = 128; byte > 127; size *= 128){
+			byte = view.getUint8(at++);
+			more += byte % 128 * size;
+		}
+		last += more % 2 ? -(more + 1) / 2 : more / 2;
+		ants.push(last, view.getUint32(at));
+		at += 4;
+	}
+	return {head: JSON.parse(text[0]), news: text[1], ants: ants};
+};
+
+function sendPacked(guest, snapshot){
+	var picture = Net.pack(guest, snapshot);
+	if(guest.fast && guest.fast.readyState === 'open' && picture.news.length < 2 * PART - 2000)
+		try { return guest.fast.send(Net.toBytes(picture)); } catch(e){}
+	send(guest.connection, {type: 'picture', picture: picture});
 }
 
 //Returns the whole message, or null while parts are missing. They come in order.
@@ -138,6 +211,11 @@ Net.prototype.reset = function(){
 	this.needs = [];
 	this.got = {};
 	this.extra = {};
+	this.known = {};			//what the packed pictures have told: {n, value}
+	this.whole = 0;				//the number of the last one that told everything
+	this.soon = {};
+	this.pieces = '';
+	this.ordered = 0;
 	this.until = this.behind = 0;
 	this.latest = null;
 	this.shown = undefined;
@@ -182,10 +260,14 @@ Net.prototype.enter = function(){
 		var host = peer.connect(PREFIX + net.roomName(), {reliable: true, serialization: 'json'});
 		host.on('open', function(){
 			var fast = fastWay(host);
-			if(fast) fast.onmessage = function(event){
-				if(!net.closed && net.attempt === attempt && net.host === host) net.fromHost(JSON.parse(event.data));
-			};
-			host.send({type: 'hello', id: net.id, name: net.name, side: net.was, has_save: !!net.save, fast: !!fast});
+			if(fast){
+				fast.binaryType = 'arraybuffer';
+				fast.onmessage = function(event){
+					if(net.closed || net.attempt !== attempt || net.host !== host) return;
+					net.fromHost(typeof event.data === 'string' ? JSON.parse(event.data) : {type: 'picture', picture: Net.fromBytes(event.data)});
+				};
+			}
+			host.send({type: 'hello', id: net.id, name: net.name, side: net.was, has_save: !!net.save, fast: !!fast, packs: true});
 		});
 		host.on('data', function(message){
 			if(net.closed || net.attempt !== attempt || !message) return;
@@ -258,8 +340,13 @@ Net.prototype.join = function(host){
 Net.prototype.fromHost = function(message){
 	this.heard = Date.now();
 	if(message.type === 'snapshot'){
-		this.was = message.snapshot.side;
-		this.arrange(message.snapshot);
+		this.see(message.snapshot);
+	} else if(message.type === 'picture'){
+		var snapshot = this.unpack(message.picture);
+		if(snapshot) this.see(snapshot);
+	} else if(message.type === 'piece'){
+		this.pieces = (message.first ? '' : this.pieces) + message.text;
+		if(message.last) this.save = JSON.parse(this.pieces);
 	} else if(message.type === 'pong'){
 		var took = performance.now() - message.at;
 		this.ping = this.ping === null ? took : this.ping * 0.7 + took * 0.3;
@@ -269,6 +356,37 @@ Net.prototype.fromHost = function(message){
 	} else if(message.type === 'rank'){
 		this.rank = message.rank;
 	}
+};
+
+Net.prototype.see = function(snapshot){
+	this.was = snapshot.side;
+	if(this.on.heard) this.on.heard(snapshot);
+	this.arrange(snapshot);
+};
+
+//A packed picture with all that it leaves out, or null when we do not know enough yet
+Net.prototype.unpack = function(picture){
+	var head = picture.head, news = JSON.parse(picture.news), known = this.known, out = {}, key;
+	if(head.whole && head.n > this.whole){
+		this.whole = head.n;
+		for(key in known) if(known[key].n < head.n) delete known[key];
+	}
+	for(key in this.soon)		//was faster than the one that told everything
+		if(head.n === this.whole && this.soon[key].n > head.n){
+			news[key] = this.soon[key].value;
+			delete this.soon[key];
+		}
+	for(key in news)
+		if(NEWS.indexOf(key) >= 0){
+			out[key] = news[key];
+			if(head.n > this.whole && !this.whole) this.soon[key] = {n: head.n, value: news[key]};
+		} else if(!known[key] || known[key].n < head.n) known[key] = {n: head.n, value: news[key]};
+	if(!this.whole || head.n < this.whole) return null;
+	for(key in known) out[key] = known[key].value;
+	out.tick = head.tick;
+	out.game = head.game;
+	out.ants = picture.ants;
+	return out;
 };
 
 //Pictures of the game do not arrive evenly, and ants would stop and jump. So
@@ -530,7 +648,7 @@ Net.prototype.newGame = function(){
 		this.sim.addPlayer(this.id, this.side(), this.name);
 	}
 	for(var key in this.guests){
-		this.guests[key].seen = null;
+		this.guests[key].seen = this.guests[key].told = null;
 		this.guests[key].again = false;
 	}
 	this.again = false;
@@ -570,6 +688,7 @@ Net.prototype.welcome = function(connection){
 			}
 			guest.id = id;
 			guest.fast = message.fast ? fastWay(connection) : null;
+			guest.packs = !!message.packs;
 			net.guests[id] = guest;
 			if(!known){
 				var player = net.sim.addPlayer(id, net.sideFor(message.side), Net.cleanName(message.name));
@@ -578,8 +697,11 @@ Net.prototype.welcome = function(connection){
 			connection.send({type: 'welcome'});
 			net.play();
 			net.sendSave();
-		} else if(message.type === 'command' && guest.id && guest.budget > 0){
-			guest.budget--;		//nobody can flood the game with orders
+		} else if(message.type === 'command' && guest.id){
+			//ants only move in the next tick, see Ahead.js
+			guest.heard = [(guest.heard ? guest.heard[0] : 0) + 1, net.sim.now + 1];
+			if(guest.budget <= 0) return;		//nobody can flood the game with orders
+			guest.budget--;
 			net.sim.command(guest.id, message.command);
 			guest.soon = true;	//they want to see what it does
 		} else if(message.type === 'ping' && guest.id){
@@ -646,17 +768,21 @@ Net.prototype.tick = function(){
 	//our own picture, every tick
 	this.show(sim, again);
 	var every = Object.keys(this.guests).length > CROWD ? CROWD_TICKS : SNAPSHOT_TICKS;
-	var turn = (sim.over ? this.sent : sim.now) % every === 0;	//scents go along at certain times of the game
 	for(id in this.guests){
 		guest = this.guests[id];
+		if(guest.pieces && guest.pieces.length && this.sent % PIECE_TICKS === 0 && guest.connection.open)
+			guest.connection.send(guest.pieces.shift());
+		var turn = (sim.over ? this.sent : sim.now) % (guest.packs ? every : every * UNPACKED) === 0;	//scents go along at certain times of the game
 		var channel = guest.connection.dataChannel;
-		if(!turn && !guest.soon || !guest.connection.open || !sim.players[id] || channel && channel.bufferedAmount + (guest.fast ? guest.fast.bufferedAmount : 0) > MOST_WAITING)
+		if(!turn && !guest.soon || !guest.connection.open || !sim.players[id] ||
+				channel && channel.bufferedAmount + (guest.fast ? guest.fast.bufferedAmount : 0) > (guest.packs ? MOST_PACKED : MOST_WAITING))
 			continue;	//a slow connection skips pictures instead of falling behind
 		var snapshot = sim.snapshot(id, guest.seen);
 		guest.seen = snapshot.version;
 		guest.soon = false;
 		snapshot.again = again;
 		snapshot.game = this.games;
+		snapshot.heard = guest.heard || [0, 0];
 		sendFast(guest, {type: 'snapshot', snapshot: snapshot});
 	}
 	if(this.sent % (SAVE_SECONDS * Sim.TPS) === 0)
@@ -671,6 +797,15 @@ Net.prototype.show = function(sim, again){
 	this.on.snapshot(snapshot);
 };
 
+//All at once it would keep the pictures of the game waiting. So it goes along with
+//them bit by bit, see tick.
+function sendPieces(guest, save){
+	var text = JSON.stringify(save), size = Math.max(LEAST_PIECE, Math.ceil(text.length / PIECES));
+	guest.pieces = [];
+	for(var i = 0; i < text.length; i += size)
+		guest.pieces.push({type: 'piece', text: text.slice(i, i + size), first: !i, last: i + size >= text.length});
+}
+
 //Every guest can carry on. The one who has been here longest is first in line.
 Net.prototype.sendSave = function(){
 	var net = this, save = this.sim.save(this.id);
@@ -680,7 +815,9 @@ Net.prototype.sendSave = function(){
 	}).forEach(function(guest, rank){
 		//the first two in line are kept up to date, the others now and then
 		if(rank < 2 || !guest.saved || net.saves % 6 === 0){
-			send(guest.connection, {type: 'save', save: save, rank: rank});
+			if(guest.packs) sendPieces(guest, save);
+			if(guest.packs) send(guest.connection, {type: 'rank', rank: rank});
+			else send(guest.connection, {type: 'save', save: save, rank: rank});
 			guest.saved = true;
 		} else {
 			send(guest.connection, {type: 'rank', rank: rank});
@@ -692,11 +829,15 @@ Net.prototype.sendSave = function(){
  * For everybody
  */
 
+//Returns, for a guest, how many orders this host has got from us now, or 0.
 Net.prototype.command = function(command){
 	if(this.sim)
 		this.sim.command(this.id, command);
-	else if(this.host && this.host.open)
+	else if(this.host && this.host.open){
 		this.host.send({type: 'command', command: command});
+		return ++this.ordered;
+	}
+	return 0;
 };
 
 //The game is over, and we do not want to wait for the next one.
