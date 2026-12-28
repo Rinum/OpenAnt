@@ -136,6 +136,7 @@ function View(parent, images){
 	this.canvas.tabIndex = 0;
 	this.canvas.setAttribute('aria-label', 'The game');
 	this.context = this.canvas.getContext('2d');
+	this.ahead = null;		//online, for a guest: see Ahead.js
 	parent.appendChild(this.canvas);
 	//asking for the size in every frame makes the browser lay out the page again
 	var view = this;
@@ -246,6 +247,7 @@ View.prototype.take = function(snapshot, time, span){
 		this.look(place, me.at);
 	this.me = me ? me.id : -1;
 	this.place = place;
+	if(this.ahead && me && this.ants[me.id]) this.ahead.settle(snapshot, [this.ants[me.id].x, this.ants[me.id].y], time);
 };
 
 //All of the ground is one picture: tiles drawn one by one can show lines between
@@ -317,6 +319,8 @@ View.prototype.positions = function(time){
 		var ant = this.ants[id];
 		out[id] = [ant.px + (ant.x - ant.px) * part, ant.py + (ant.y - ant.py) * part];
 	}
+	var me = this.ahead && this.now && this.now.you;
+	if(me && out[me.id]) out[me.id] = this.ahead.place(me.id, out[me.id], time);
 	var s = this.spider;
 	if(s) out.spider = [s.px + (s.x - s.px) * part, s.py + (s.y - s.py) * part];
 	out.bugs = this.bugs.map(function(bug){
@@ -486,6 +490,8 @@ View.prototype.render = function(){
 	c.fillStyle = '#1b120b';
 	c.fillRect(0, 0, this.canvas.width, this.canvas.height);
 	if(this.spider) Ants.turn(this.spider, at.spider, seconds * 20);
+	var turned = this.ahead && me && this.ants[me.id] ? this.ahead.direction(me.id, time) : -1;
+	if(turned >= 0) this.ants[me.id].dir = turned;
 	for(i in this.ants) at[i] = Ants.move(this.ants[i], at[i], seconds, this.view !== 'surface');
 
 	var sky = this.view === 'surface' ? 0 : SKY;
