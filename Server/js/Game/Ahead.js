@@ -15,7 +15,8 @@ var Sim = root.Sim || require('./Sim.js');
 var W = Sim.W, TILE = Sim.TILE, LAYER = Sim.LAYER, TICK = 1000 / Sim.TPS;
 var FAR = 1.6 * TILE;		//further from the host than this is wrong
 var KEEP = 4000;			//milliseconds that we remember where the ant was
-var BLEND = 260;			//and that it takes to slide to another place
+var BLEND = 260;			//and that it takes to slide to another place, plus
+var BLEND_FAR = 2;			//so many for every pixel
 var MOST_ORDERS = 40;
 //by direction, as in Sim.js
 var DX = [0, 0, 1, -1, -1, 1, -1, 1];
@@ -40,6 +41,7 @@ Ahead.prototype.leave = function(){
 	this.id = -1;			//the ant that walks ahead, or -1
 	this.legs = [];			//{from, to, start, end}: from tile to tile
 	this.goal = -1;
+	this.edge = false;		//the last leg ends in front of dirt, where it digs
 };
 
 //The rules that finding a way needs, with the ground that we see. view has the
@@ -80,8 +82,9 @@ function stepTime(from, to, kind){
 function below(place){ return place[1] >= LAYER / W * TILE; }
 
 function placeOn(leg, time){
-	var part = leg.end > leg.start ? Math.max(0, Math.min(1, (time - leg.start) / (leg.end - leg.start))) : 1;
 	var x = leg.from % W, y = Math.floor(leg.from / W);
+	if(leg.from === leg.to) return [x * TILE, y * TILE];		//it stands there, since always
+	var part = Math.max(0, Math.min(1, (time - leg.start) / (leg.end - leg.start)));
 	return [(x + (leg.to % W - x) * part) * TILE, (y + (Math.floor(leg.to / W) - y) * part) * TILE];
 }
 
@@ -92,10 +95,15 @@ Ahead.prototype.legAt = function(time){
 };
 
 //From the end of the last leg along a path. An entrance is only gone through
-//when the host says so.
+//when the host says so, and into dirt when we see that it has been dug.
 Ahead.prototype.follow = function(path, time){
 	var leg = this.legs[this.legs.length - 1], at = Math.max(time, leg.end), from = leg.to;
+	this.edge = false;
 	for(var i = 0; i < path.length && path[i] !== this.sim.link[from]; i++){
+		if(!this.sim.passable(path[i])){
+			this.edge = true;
+			return;
+		}
 		leg = {from: from, to: path[i], start: at, end: at + stepTime(from, path[i], this.newest.kind)};
 		this.legs.push(leg);
 		from = leg.to;
@@ -115,7 +123,7 @@ Ahead.prototype.begin = function(start){
 		this.legs.push({from: now.at, to: next, start: start, end: start + length});
 	}
 	if(now.goal >= 0)
-		this.follow(this.sim.findPath(this.legs[this.legs.length - 1].to, now.goal, false) || [], start);
+		this.follow(this.sim.findPath(this.legs[this.legs.length - 1].to, now.goal, true) || [], start);
 	this.goal = now.goal;
 };
 
@@ -126,10 +134,10 @@ Ahead.prototype.order = function(command, n, time, view, seen, ping){
 	if(this.orders.length > MOST_ORDERS) this.orders.shift();
 	var now = this.newest, through = command.type === 'act' && command.through;
 	if(!now || now.still || !seen || !view.terrain || command.type !== 'move' && command.type !== 'act') return;
-	var sim = this.world(view), tile = command.y * W + command.x;
+	var sim = this.world(view), tile = command.y * W + command.x, dirt = false;
 	if(command.type === 'act' && !through){
-		//Only what is plain walking. For the rest the first click has set it off already
-		if(now.holds || command.ant !== null && command.ant !== undefined || !sim.passable(tile)) return;
+		//Only walking and digging. For the rest the first click has set it off already
+		if(now.holds || command.ant !== null && command.ant !== undefined || tile < LAYER && !sim.passable(tile)) return;
 	} else if(!through){
 		tile = sim.nearestOpen(tile);
 		if(tile < 0) return;
@@ -143,8 +151,19 @@ Ahead.prototype.order = function(command, n, time, view, seen, ping){
 		sim.goThrough(ant);
 		path = ant.path;
 	} else {
-		if(command.type === 'act') tile = sim.wayThrough(ant, tile);
-		path = sim.findPath(leg.to, tile, false);
+		if(command.type === 'act'){
+			tile = sim.wayThrough(ant, tile);
+			var local = tile % (W / 2);
+			//as in Sim.js: the top of the nest is dug from below
+			if(tile >= LAYER && tile < LAYER + W && !sim.passable(tile) && Sim.help.nestOf(tile) === now.side && leg.to >= LAYER && local > 0 && local < W / 2 - 1){
+				tile += W;
+				dirt = true;
+			} else {
+				dirt = sim.diggable(tile);
+				if(!dirt) tile = sim.nearestOpen(tile);
+			}
+		}
+		path = tile < 0 ? null : sim.findPath(leg.to, tile, dirt);
 	}
 	if(!path || now.kind === Sim.QUEEN && path.some(function(i){ return i < LAYER; })) path = [];
 	this.slide = {id: this.id, from: seen, time: time};
@@ -184,7 +203,7 @@ Ahead.prototype.hear = function(snapshot, time){
 	var wrong = Math.max(Math.abs(here[0] - place.x), Math.abs(here[1] - place.y)) > FAR;
 	if(wrong && knows && me.goal >= 0 && ++this.wrongs < 3){
 		//to the same place, but by another way
-		here = placeOn(this.legAt(time), time);
+		here = this.drawn(time);
 		this.begin(then);
 		this.slide = {id: this.id, from: here, time: time};
 	} else if(wrong || knows && me.goal < 0 && me.at !== end.to && then > end.end + 600){
@@ -193,9 +212,14 @@ Ahead.prototype.hear = function(snapshot, time){
 	if(wrong) this.slide.hold = below(here) !== below([place.x, place.y]);
 };
 
+//where the ant that walks ahead is on the screen, perhaps still on a slide
+Ahead.prototype.drawn = function(time){
+	return this.place(this.id, this.slide ? this.slide.from : [0, 0], time);
+};
+
 //From now on the ant is where the host says, but it does not jump there.
 Ahead.prototype.stop = function(time){
-	this.slide = {id: this.id, from: placeOn(this.legAt(time), time), time: time};
+	this.slide = {id: this.id, from: this.drawn(time), time: time};
 	this.leave();
 };
 
@@ -214,8 +238,9 @@ Ahead.prototype.place = function(id, here, time){
 	}
 	//It walks as it should from the first moment. Only how far it is off gets less
 	if(!slide.off) slide.off = [slide.from[0] - place[0], slide.from[1] - place[1]];
-	var part = Math.max(0, (time - slide.time) / BLEND), left = 1 - part * part * (3 - 2 * part);
-	if(part >= 1 || Math.max(Math.abs(slide.off[0]), Math.abs(slide.off[1])) > 5 * TILE){
+	var far = Math.max(Math.abs(slide.off[0]), Math.abs(slide.off[1]));
+	var part = Math.max(0, (time - slide.time) / (BLEND + BLEND_FAR * far)), left = 1 - part * part * (3 - 2 * part);
+	if(part >= 1 || far > 5 * TILE){
 		this.slide = null;
 		return place;
 	}
@@ -234,7 +259,7 @@ Ahead.prototype.direction = function(id, time){
 //The host has got to where we are: there is nothing to be ahead of any more.
 //snapshot: the picture that is shown from now on. here: where our ant is in it
 Ahead.prototype.settle = function(snapshot, here, time){
-	if(this.id < 0 || !snapshot.heard || snapshot.heard[0] < this.last || snapshot.you.goal >= 0) return;
+	if(this.id < 0 || !snapshot.heard || snapshot.heard[0] < this.last || snapshot.you.goal >= 0 && !this.edge) return;
 	var leg = this.legs[this.legs.length - 1], place = placeOn(leg, time);
 	if(time >= leg.end && place[0] === here[0] && place[1] === here[1]) this.leave();
 };
