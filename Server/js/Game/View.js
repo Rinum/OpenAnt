@@ -20,45 +20,16 @@ var VIEWS = {
 
 var SKY = 2 * TILE;		//over a nest: shows where the way out is, and leads there
 
-var FILES = {
-	black: 'images/ants/blackant.png',
-	yellow: 'images/ants/yellowant.png',
-	nest: 'images/nest.png',
-	dirt: 'images/underground/underground1.png',
-	tunnel: 'images/underground/underground2.png',
-	spider: 'images/spider_head.png'
-};
-var i;
-//in the order of the terrain numbers in Sim.js
-for(i = 1; i <= 6; i++) FILES['t' + (i - 1)] = 'images/ground/ground' + i + '.png';
-for(i = 1; i <= 3; i++) FILES['t' + (i + 5)] = 'images/foliage/foliage' + i + '.png';
-for(i = 1; i <= 6; i++) FILES['t' + (i + 8)] = 'images/foliage/rock' + i + '.png';
-
 /*
  * Images
  */
 
-View.load = function(done, failed){
-	var images = {}, left = Object.keys(FILES).length, broken = false;
-	Object.keys(FILES).forEach(function(key){
-		var image = new Image();
-		image.onload = function(){
-			images[key] = image;
-			if(--left === 0) done(View.prepare(images));
-		};
-		image.onerror = function(){
-			if(!broken) failed(FILES[key]);
-			broken = true;
-		};
-		image.src = FILES[key];
-	});
-};
-
+//its pixels are going to be read: that is slow when they are on the graphics card
 function canvasOf(image){
 	var canvas = document.createElement('canvas');
 	canvas.width = image.width;
 	canvas.height = image.height;
-	canvas.getContext('2d').drawImage(image, 0, 0);
+	canvas.getContext('2d', {willReadFrequently: true}).drawImage(image, 0, 0);
 	return canvas;
 }
 
@@ -72,17 +43,20 @@ function repaint(image, change){
 	} catch(e){
 		return null;	//opened as a file: the browser does not let us look
 	}
-	var from = new Uint8ClampedArray(pixels.data), w = canvas.width, h = canvas.height;
-	function solid(x, y){
-		return x >= 0 && y >= 0 && x < w && y < h && from[(y * w + x) * 4 + 3] > 100;
-	}
-	for(var y = 0; y < h; y++)
-		for(var x = 0; x < w; x++){
-			var k = (y * w + x) * 4;
-			var inner = solid(x - 1, y) && solid(x + 1, y) && solid(x, y - 1) && solid(x, y + 1);
-			var near = !solid(x, y) && (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1));
-			var out = change(from[k], from[k + 1], from[k + 2], from[k + 3], inner, near);
-			for(var c = 0; c < 4; c++) pixels.data[k + c] = out[c];
+	var data = pixels.data, w = canvas.width, h = canvas.height, x, y, k;
+	//which pixels are solid, with an empty row around them
+	var line = w + 2, solid = new Uint8Array(line * (h + 2));
+	for(y = 0; y < h; y++)
+		for(x = 0; x < w; x++) solid[(y + 1) * line + x + 1] = data[(y * w + x) * 4 + 3] > 100 ? 1 : 0;
+	for(y = 0; y < h; y++)
+		for(x = 0; x < w; x++){
+			var s = (y + 1) * line + x + 1, around = solid[s - 1] + solid[s + 1] + solid[s - line] + solid[s + line];
+			k = (y * w + x) * 4;
+			var out = change(data[k], data[k + 1], data[k + 2], data[k + 3], around === 4, !solid[s] && around > 0);
+			data[k] = out[0];
+			data[k + 1] = out[1];
+			data[k + 2] = out[2];
+			data[k + 3] = out[3];
 		}
 	context.putImageData(pixels, 0, 0);
 	return canvas;
@@ -120,28 +94,34 @@ function cutRock(image){
 	return repaint(image, function(r, g, b, a){ return keep[++i] ? [r, g, b, a] : [0, 0, 0, 0]; });
 }
 
-//There is art for black and yellow ants. The rest is made from it.
+//There is art for black and yellow ants. The rest is made from it. Returns the
+//steps to do that, for Loading.
 View.prepare = function(images){
-	images.red = repaint(images.black, function(r, g, b, a, inner){
-		return a < 100 ? [0, 0, 0, 0] : inner ? [205, 45, 30, 255] : [95, 15, 10, 255];
-	}) || images.black;
-	//black ants can not be seen in a dark tunnel without an outline
-	images.black_under = repaint(images.black, function(r, g, b, a, inner, near){
-		return near ? [150, 115, 75, 150] : a < 100 ? [0, 0, 0, 0] : inner ? [38, 36, 40, 255] : [8, 8, 8, 255];
-	}) || images.black;
-	images.orange = repaint(images.yellow, function(r, g, b, a){
-		return [Math.min(255, r * 1.15 + 20), g * 0.55, b * 0.35, a];
-	}) || images.yellow;
-	var rocks = {};
-	for(var t = Sim.GROUNDS + Sim.PLANTS; images['t' + t]; t++) rocks[t] = images['rock' + t] = cutRock(images['t' + t]);
-	Ground.prepare(images, rocks);
-	Food.prepare();
-	Spider.prepare(images.spider);
-	Critters.prepare();
-	Mower.prepare();
-	Ants.prepare(images.yellow);
-	Soil.prepare(images);
-	return images;
+	return [function(){
+		images.red = repaint(images.black, function(r, g, b, a, inner){
+			return a < 100 ? [0, 0, 0, 0] : inner ? [205, 45, 30, 255] : [95, 15, 10, 255];
+		}) || images.black;
+		//black ants can not be seen in a dark tunnel without an outline
+		images.black_under = repaint(images.black, function(r, g, b, a, inner, near){
+			return near ? [150, 115, 75, 150] : a < 100 ? [0, 0, 0, 0] : inner ? [38, 36, 40, 255] : [8, 8, 8, 255];
+		}) || images.black;
+		images.orange = repaint(images.yellow, function(r, g, b, a){
+			return [Math.min(255, r * 1.15 + 20), g * 0.55, b * 0.35, a];
+		}) || images.yellow;
+	}, function(){
+		var rocks = {};
+		for(var t = Sim.GROUNDS + Sim.PLANTS; images['t' + t]; t++) rocks[t] = images['rock' + t] = cutRock(images['t' + t]);
+		Ground.prepare(images, rocks);
+	}, function(){
+		Food.prepare();
+		Spider.prepare(images.spider);
+		Critters.prepare();
+	}, function(){
+		Mower.prepare();
+	}, function(){
+		Ants.prepare(images.yellow);
+		Soil.prepare(images);
+	}];
 };
 
 /*
@@ -157,6 +137,10 @@ function View(parent, images){
 	this.canvas.setAttribute('aria-label', 'The game');
 	this.context = this.canvas.getContext('2d');
 	parent.appendChild(this.canvas);
+	//asking for the size in every frame makes the browser lay out the page again
+	var view = this;
+	this.fits = false;
+	if(window.ResizeObserver) new ResizeObserver(function(){ view.fits = false; }).observe(parent);
 	this.reset();
 	this.resize();
 }
@@ -185,6 +169,8 @@ View.prototype.reset = function(){
 };
 
 View.prototype.resize = function(){
+	if(this.fits) return;
+	this.fits = !!window.ResizeObserver;
 	var w = this.parent.clientWidth, h = this.parent.clientHeight;
 	if(this.canvas.width !== w || this.canvas.height !== h){
 		this.canvas.width = w;
@@ -402,6 +388,20 @@ View.prototype.overview = function(){
 	this.look('surface', LAYER / 2 + W / 2);
 };
 
+//Where the world begins on the screen, along one side of it. In whole pixels, or
+//lines show between the tiles. And in steps of two dots of the art: the ground is
+//a fine checkerboard, and after an odd step every light dot is where a dark one
+//was, so the ground would flicker while the map moves.
+View.prototype.corner = function(middle, size, start, length){
+	var at = size / 2 - middle * this.zoom, step = 2 * this.zoom;
+	var most = -start * this.zoom, least = size - (start + length) * this.zoom;
+	if(this.zoom < 0.75 || most - least < 2 * step) return Math.round(at);		//from afar the dots are gone
+	var n = Math.round(at / step);
+	if(n * step > most + 0.01) n--;		//nothing next to the world comes into the picture
+	if(n * step < least - 0.01) n++;
+	return Math.round(n * step);
+};
+
 View.prototype.toWorld = function(sx, sy){
 	return {
 		x: this.x + (sx - this.canvas.width / 2) / this.zoom,
@@ -488,11 +488,12 @@ View.prototype.render = function(){
 	if(this.spider) Ants.turn(this.spider, at.spider, seconds * 20);
 	for(i in this.ants) at[i] = Ants.move(this.ants[i], at[i], seconds, this.view !== 'surface');
 
-	//whole pixels, or lines show between the tiles
-	var left = Math.round(this.canvas.width / 2 - this.x * this.zoom), top = Math.round(this.canvas.height / 2 - this.y * this.zoom);
+	var sky = this.view === 'surface' ? 0 : SKY;
+	var left = this.corner(this.x, this.canvas.width, area.x, area.w), top = this.corner(this.y, this.canvas.height, area.y - sky, area.h + sky);
 	c.setTransform(this.zoom, 0, 0, this.zoom, left, top);
 
-	var from = this.toWorld(0, 0), to = this.toWorld(this.canvas.width, this.canvas.height);
+	var from = {x: -left / this.zoom, y: -top / this.zoom};
+	var to = {x: from.x + this.canvas.width / this.zoom, y: from.y + this.canvas.height / this.zoom};
 	var x0 = Math.max(area.x / TILE, Math.floor(from.x / TILE)), x1 = Math.min((area.x + area.w) / TILE - 1, Math.floor(to.x / TILE));
 	var y0 = Math.max(area.y / TILE, Math.floor(from.y / TILE)), y1 = Math.min((area.y + area.h) / TILE - 1, Math.floor(to.y / TILE));
 	function visible(px, py, margin){

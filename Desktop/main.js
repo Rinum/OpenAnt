@@ -25,11 +25,14 @@ const RULES = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-i
 //computers that build the app
 const smoke = (process.argv.find(arg => arg.startsWith('--smoke=')) || '').slice(8);
 
+//milliseconds since the program was started
+const age = () => Math.round(Date.now() - process.getCreationTime()), times = {};
+
 let win = null, updates = null, settings = {automatic: true}, status = 'idle', newer_app = false, timer = null, crashes = 0;
 
-if(smoke) app.setPath('userData', path.join(app.getPath('temp'), 'openant-smoke-' + process.pid));
-else if(!app.isPackaged && process.env.OPENANT_DATA) app.setPath('userData', process.env.OPENANT_DATA);
-protocol.registerSchemesAsPrivileged([{scheme: 'openant', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}}]);
+if(!app.isPackaged && process.env.OPENANT_DATA) app.setPath('userData', process.env.OPENANT_DATA);
+else if(smoke) app.setPath('userData', path.join(app.getPath('temp'), 'openant-smoke-' + process.pid));
+protocol.registerSchemesAsPrivileged([{scheme: 'openant', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true}}]);
 
 if(!smoke && !app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start).catch(error => { console.error(error); app.exit(1); });
@@ -90,15 +93,19 @@ async function serve(request){
 function open(){
 	const size = settings.size || {width: 1200, height: 800};
 	win = new BrowserWindow({
-		width: size.width, height: size.height, minWidth: 360, minHeight: 400, show: false, title: 'OpenAnt', backgroundColor: '#1e140c',
+		width: size.width, height: size.height, minWidth: 360, minHeight: 400, show: false, title: 'OpenAnt', backgroundColor: '#1b120b',
 		icon: process.platform === 'linux' ? path.join(__dirname, 'game', 'images', 'icon.png') : undefined,
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false,
 			backgroundThrottling: false		//friends go on playing while the window is behind others
 		}
 	});
-	if(settings.maximized && !smoke) win.maximize();
-	win.once('ready-to-show', () => { if(!process.env.OPENANT_HIDDEN) win.show(); });
+	//at once, in the color of the page: who has clicked sees that something happens
+	if(!process.env.OPENANT_HIDDEN){
+		if(settings.maximized && !smoke) win.maximize();
+		else win.show();
+	}
+	times.window = age();
 	win.on('close', () => {
 		if(smoke) return;
 		const box = win.getNormalBounds();
@@ -213,15 +220,18 @@ function tryOut(){
 	const errors = [];
 	function end(ok, more){
 		ok = ok && !errors.length;
-		fs.writeFileSync(smoke, JSON.stringify(Object.assign({ok, errors, platform: process.platform, version: app.getVersion(), game: updates.current.info.name}, more)));
+		fs.writeFileSync(smoke, JSON.stringify(Object.assign({ok, errors, platform: process.platform, version: app.getVersion(), game: updates.current.info.name, times}, more)));
 		app.exit(ok ? 0 : 1);
 	}
 	win.webContents.on('console-message', event => { if(event.level === 'error') errors.push(event.message); });
 	setTimeout(() => end(false, {why: 'too slow'}), 90000);
+	win.webContents.once('dom-ready', () => { times.page = age(); });
+	on('started', () => { times.menu = age(); });
 	on('started', () => setTimeout(async () => {
 		try {
 			await win.webContents.executeJavaScript("document.getElementById('play').click()");
 			await new Promise(done => setTimeout(done, 4000));
+			await win.webContents.executeJavaScript("new Promise(function(done){OpenAnt.game.needPeer(done)})");
 			const found = await win.webContents.executeJavaScript("(function(){var g=OpenAnt.game;return {ticks: g.sim.now, ants: g.sim.ants.length, " +
 				"you: !!g.view.now.you, online: typeof Peer === 'function' && typeof RTCPeerConnection === 'function'}})()");
 			end(found.ticks > 20 && found.ants > 10 && found.you && found.online, found);

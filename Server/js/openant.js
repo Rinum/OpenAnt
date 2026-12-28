@@ -49,6 +49,7 @@ GameController = function(parent){
 	//the lines on the bars: for the yellow ant, and for the colony
 	this.marks = [Sim.MARK, Sim.MARK].map(function(most, i){ return remember('mark' + i) === null ? most : Number(remember('mark' + i)) || 0; });
 	this.marked = 0;
+	this.notices = remember('notices') !== 'off';
 	this.speed = SPEEDS[remember('speed')] ? Number(remember('speed')) : 1;
 	this.tool = null;
 	this.exchange = false;
@@ -61,24 +62,53 @@ GameController.prototype.init = function(){
 	var game = this;
 	if(TOUCH){
 		document.body.classList.add('touch');
-		Array.prototype.forEach.call(document.querySelectorAll('#help li'), function change(part){
+		Array.prototype.forEach.call(document.querySelectorAll('#help li, #help p'), function change(part){
 			if(part.nodeType === 3) part.nodeValue = words(part.nodeValue);
 			else Array.prototype.forEach.call(part.childNodes, change);
 		});
 	}
-	View.load(function(images){
-		game.view = new View(game.viewport, images);
-		game.parent.add_object(game.view);
-		game.bindMouse();
-		game.bindPanel();
-		drawLogo($('logo'), images);
-		game.demo();
-		game.openMenu();
-		$('loading').hidden = true;
-		game.bindApp();
+	Loading.pictures(function(images){
+		Loading.steps(View.prepare(images).concat(function(){
+			game.view = new View(game.viewport, images);
+			game.parent.add_object(game.view);
+			game.bindMouse();
+			game.bindPanel();
+			drawLogo($('logo'), images);
+			game.demo();
+		}, function(){
+			game.run();		//paints the ground
+			game.view.render();
+		}), function(){
+			game.openMenu();
+			Loading.hide();
+			game.bindApp();
+		});
 	}, function(file){
-		$('loading').textContent = 'Could not load ' + file + '. Please reload the page.';
+		Loading.fail('Could not load ' + file + '. Please reload the page.');
 	});
+};
+
+//What connects players. It tries out what the browser can do, which takes longer
+//than all the rest, so it only comes when somebody wants to play online.
+GameController.prototype.needPeer = function(done){
+	if(typeof Peer !== 'undefined'){
+		if(done) done(true);
+		return;
+	}
+	var game = this, script;
+	if(done) (this.peer_waits = this.peer_waits || []).push(done);
+	if(this.peer_comes) return;
+	this.peer_comes = true;
+	function end(){
+		var waits = game.peer_waits || [];
+		game.peer_comes = false;
+		game.peer_waits = [];
+		waits.forEach(function(wait){ wait(typeof Peer !== 'undefined'); });
+	}
+	script = document.createElement('script');
+	script.src = 'js/Prime/Modules/peerjs.min.js';
+	script.onload = script.onerror = end;
+	document.head.appendChild(script);
 };
 
 /*
@@ -86,7 +116,11 @@ GameController.prototype.init = function(){
  */
 
 GameController.prototype.stop = function(){
-	if(this.net) this.net.close();
+	if(this.net){
+		this.net.close();
+		//the address was that of the room
+		if(this.room && this.room === this.roomInLink()) this.clearLink();
+	}
 	this.keep();
 	this.net = this.sim = this.yard = null;
 	this.history = [];
@@ -131,9 +165,9 @@ GameController.prototype.startLocal = function(options, saved){
 		//most tools work on the surface
 		this.view.follow = false;
 		this.view.look('surface', 16 * Sim.W + 16);
-		this.say('Pick a tool, then click on the map.');
+		this.notice('Pick a tool, then click on the map.');
 	} else {
-		this.say(saved ? 'Welcome back.' : 'Click to walk. Double-click to pick up food, dig, or go through an entrance.');
+		this.notice(saved ? 'Welcome back.' : 'Click to walk. Double-click to pick up food, dig, or go through an entrance.');
 	}
 };
 
@@ -147,7 +181,7 @@ GameController.prototype.startFull = function(options, saved){
 	this.begin();
 	$('yard_button').hidden = false;
 	if(this.yard.lost) this.openYard('This colony is lost. Choose another one of yours.');
-	else if(saved) this.say('Welcome back.');
+	else if(saved) this.notice('Welcome back.');
 };
 
 GameController.prototype.begin = function(){
@@ -163,7 +197,28 @@ var SAVE_VERSION = 2;
 GameController.prototype.keep = function(){
 	if(!this.sim || this.is_demo || this.net || this.options.experiment) return;
 	var name = this.yard ? 'full' : 'quick', over = this.yard ? this.yard.over : this.sim.over;
-	remember('game.' + name, over ? '' : JSON.stringify({version: SAVE_VERSION, level: this.options.level, data: (this.yard || this.sim).save()}));
+	remember('game.' + name, over ? '' : JSON.stringify({version: SAVE_VERSION, level: this.options.level, about: this.progress(this.yard || this.sim), data: (this.yard || this.sim).save()}));
+};
+
+//how far a game on this computer is, in a few words
+GameController.prototype.progress = function(game){
+	function percent(part, all){ return Math.round(100 * part / all) + '%'; }
+	if(game.patches){
+		var land = game.count();
+		return 'Yard ' + percent(land.black, game.patches.length) + ' yours, house ' + percent(land.house, land.house_size);
+	}
+	var minutes = Math.floor(game.now / Sim.TPS / 60);
+	return (minutes ? minutes + ' min played, ' : 'Just begun, ') + game.count(Sim.BLACK) + ' ants against ' + game.count(Sim.RED);
+};
+
+//The button to go on with a game says which one it is
+GameController.prototype.showKept = function(name){
+	var saved = this.is_demo ? this.kept(name) : null, button = $('continue_' + name), about = saved && saved.about;
+	button.hidden = !saved;
+	if(!saved) return;
+	if(!about)		//from before this was kept along
+		try { about = this.progress((name === 'full' ? Yard : Sim).load(saved.data)); } catch(e){ about = ''; }
+	button.lastElementChild.textContent = {0.6: 'Easy. ', 1: 'Normal. ', 1.35: 'Hard. '}[saved.level] + about;
 };
 
 GameController.prototype.kept = function(name){
@@ -196,13 +251,16 @@ GameController.prototype.startClock = function(){
 
 //invited: by the link of a friend, who should be there already
 GameController.prototype.startOnline = function(room, invited){
-	if(typeof Peer === 'undefined'){
-		this.say('Playing online is not available.');
-		return;
-	}
+	var game = this, menu = !$('menu').hidden;
+	if(typeof Peer === 'undefined')
+		return this.needPeer(function(came){
+			if(menu && $('menu').hidden) return;		//started something else meanwhile
+			if(came) game.startOnline(room, invited);
+			else $('menu_error').textContent = 'Playing online does not work right now. Are you online?';
+		});
 	this.stop();
 	this.is_demo = false;
-	var game = this, name = Net.cleanName($('name').value);
+	var name = Net.cleanName($('name').value);
 	remember('name', name);
 	$('menu').hidden = true;
 	this.showWaiting(room ? 'Entering the room...' : 'Looking for a game...');
@@ -224,6 +282,7 @@ GameController.prototype.startOnline = function(room, invited){
 			role: function(host){ game.is_host = host; },
 			room: function(name, is_public){ game.showRoom(name, is_public); },
 			failed: function(text){
+				game.net = null;		//it has closed itself. The link stays, to try again
 				game.demo();
 				game.openMenu();
 				$('menu_error').textContent = text;
@@ -251,16 +310,16 @@ GameController.prototype.showAlone = function(version){
 };
 
 //Also called when the game moves to another host. The box only opens by itself
-//the first time; the Invite button brings it back whenever it is wanted.
+//the first time, and not in a quick match where others are already; the Invite
+//button brings it back whenever it is wanted.
 GameController.prototype.showRoom = function(name, is_public){
-	$('invite').hidden = is_public;
-	if(this.room !== name) this.showInvite(!is_public);
+	$('invite').hidden = false;
+	if(this.room !== name) this.showInvite(!is_public || !!this.net.sim);
 	this.room = name;
-	if(!is_public){
-		$('room_link').value = this.address() + '#' + name;
-		window.history.replaceState(null, '', '#' + name);
-		remember('room', name);
-	}
+	$('room_link').value = this.address() + '#' + name;
+	$('room_code').textContent = name;
+	window.history.replaceState(null, '', '#' + name);
+	remember('room', name);
 };
 
 GameController.prototype.showInvite = function(on){
@@ -280,11 +339,15 @@ GameController.prototype.showPeople = function(snapshot){
 	$('people').textContent = snapshot.players.length > 1 ? 'Playing now: ' + people : 'Nobody else is here yet. ' + (TOUCH ?
 		'They can only join while this page is on your screen, so come back to it after you send the link.' :
 		'Keep this page open. It may be in the background.');
-	$('invite').textContent = snapshot.players.length > 1 ? 'Players: ' + snapshot.players.length : 'Invite';
+	$('invite').textContent = snapshot.players.length > 1 ? 'Players:\u00a0' + snapshot.players.length : 'Invite';
+};
+
+GameController.prototype.clearLink = function(){
+	window.history.replaceState(null, '', window.location.href.split('#')[0]);
 };
 
 GameController.prototype.leave = function(){
-	window.history.replaceState(null, '', window.location.href.split('#')[0]);
+	this.clearLink();
 	this.demo();
 	this.openMenu();
 };
@@ -349,7 +412,7 @@ GameController.prototype.take = function(snapshot, span){
 	snapshot.messages.forEach(function(message){
 		if(message.id > game.said){
 			game.said = message.id;
-			game.say(message.text);
+			game.notice(message.text);
 		}
 	});
 	if(snapshot.over && $('over').hidden && !this.yard){
@@ -486,7 +549,12 @@ GameController.prototype.bindMouse = function(){
 			var open = ['help', 'graphs', 'yard'].filter(function(id){ return !$(id).hidden; })[0];
 			if(open === 'yard') game.closeYard();
 			else if(open) $(open).hidden = true;
+			else if(!$('menu').hidden) $('menu').hidden = !game.is_demo;		//back to the game, if there is one
 			else { game.openMore(); game.setTool(null); game.setExchange(false); game.showInvite(false); }
+		}
+		if(!$('help').hidden){
+			if(key === 'arrowleft' || key === 'arrowright') game.showHelp(game.help_page + (key === 'arrowright' ? 1 : -1));
+			return;
 		}
 		if(!$('menu').hidden) return;
 		if(/^arrow/.test(key) || 'wasd'.indexOf(key) >= 0){
@@ -642,23 +710,69 @@ GameController.prototype.openMenu = function(){
 	$('menu_error').textContent = '';
 	//who comes with a link wants to join that game, not to start another by mistake
 	$('menu').classList.toggle('invited', !!room && this.is_demo);
-	$('resume').hidden = this.is_demo;
+	$('playing').hidden = $('menu_close').hidden = this.is_demo;
+	$('menu').classList.toggle('in_game', !this.is_demo);
+	$('menu_text').textContent = this.is_demo ? this.motto : this.net ? 'The match goes on while you are here.' : 'The game is paused.';
+	$('exit_game').title = this.net ? 'To the main menu. The others play on without you' :
+		this.is_demo || this.options.experiment ? 'To the main menu' : 'To the main menu. There you can continue this game';
 	if(!this.is_demo) this.keep();
-	$('continue_quick').hidden = !this.is_demo || !this.kept('quick');
-	$('continue_full').hidden = !this.is_demo || !this.kept('full');
+	this.showKept('quick');
+	this.showKept('full');
 	$('saved').hidden = $('continue_quick').hidden && $('continue_full').hidden;
 	$('menu').hidden = false;
-	$('friends_choice').hidden = true;
+	this.openFriends(false);
+	//who was invited only has to give a name
+	this.openPart($('menu').classList.contains('invited') ? 'online_part' : null);
 	$('last_room').hidden = !this.is_demo || !this.roomName(remember('room'));
 };
 
-//#r-ab12c is a room with two teams, #c2-ab12c one against the computer
+//one page of How to play
+GameController.prototype.showHelp = function(page){
+	var tabs = $('help_tabs').children, pages = $('help_pages').children;
+	this.help_page = page = (page + tabs.length) % tabs.length;
+	for(var i = 0; i < tabs.length; i++){
+		tabs[i].classList.toggle('on', i === page);
+		tabs[i].setAttribute('aria-selected', i === page);
+		pages[i].hidden = i !== page;
+	}
+	$('help_pages').scrollTop = 0;
+};
+
+//One part of the menu at a time, so that it stays short. The same again closes it.
+GameController.prototype.openPart = function(id){
+	var any = false;
+	Array.prototype.forEach.call(document.querySelectorAll('#menu .opener'), function(button){
+		var part = $(button.getAttribute('aria-controls')), open = part.id === id && part.hidden;
+		part.hidden = !open;
+		button.setAttribute('aria-expanded', open);
+		any = any || open;
+	});
+	$('menu').classList.toggle('open', any);
+	if(!$('online_part').hidden) this.needPeer();
+};
+
+GameController.prototype.openFriends = function(on){
+	$('friends_choice').hidden = !on;
+	$('friends').setAttribute('aria-expanded', on);
+};
+
+//#r-ab12c is a room with two teams, #c2-ab12c one against the computer, and
+//#public-1 one of those where quick matches are played
 GameController.prototype.roomInLink = function(){
 	return this.roomName(window.location.hash.slice(1));
 };
 
 GameController.prototype.roomName = function(name){
-	return /^(r|c[123])-[a-z0-9]{4,12}$/.test(name || '') ? name : null;
+	return /^((r|c[123])-[a-z0-9]{4,12}|public-[1-8])$/.test(name || '') ? name : null;
+};
+
+//The code of a room, or a link that ends with it. People type it in their own way
+GameController.prototype.joinFriend = function(){
+	var text = $('friend_link').value.split('#').pop().trim().toLowerCase().replace(/[\s_\u2010-\u2015-]+/g, '-'), room = this.roomName(text);
+	$('menu_error').textContent = room ? '' : 'That is not the code of a room. A code looks like r-ab23cde.';
+	if(!room) return;
+	$('friend_link').value = '';
+	this.startOnline(room, true);
 };
 
 GameController.prototype.newRoom = function(together){
@@ -667,9 +781,20 @@ GameController.prototype.newRoom = function(together){
 	this.startOnline((together ? 'c' + $('level').value : 'r') + '-' + name);
 };
 
+//what the game tells by itself. The Notices button turns it off
+GameController.prototype.notice = function(text){
+	if(this.notices) this.say(text);
+};
+
+//also answers to a button of the panel or the menu, which are always shown
 GameController.prototype.say = function(text){
-	var box = $('messages'), line = document.createElement('div');
+	var box = $('messages'), line = document.createElement('div'), close = document.createElement('button');
 	line.textContent = words(text);
+	close.textContent = '\u00d7';
+	close.title = 'Close';
+	close.setAttribute('aria-label', 'Close');
+	close.addEventListener('click', function(){ if(line.parentNode) line.parentNode.removeChild(line); });
+	line.appendChild(close);
 	box.appendChild(line);
 	while(box.children.length > 3) box.removeChild(box.firstChild);
 	setTimeout(function(){
@@ -706,7 +831,7 @@ GameController.prototype.setSpeed = function(speed){
 };
 
 GameController.prototype.refreshToggles = function(){
-	$('speed').textContent = 'Speed ' + SPEEDS[this.speed][0] + '\u00d7';
+	$('speed').textContent = 'Speed\u00a0' + SPEEDS[this.speed][0] + '\u00d7';
 	$('speed').classList.toggle('on', this.speed !== 1);
 	$('pause').classList.toggle('on', this.paused);
 	this.showMore();
@@ -714,6 +839,7 @@ GameController.prototype.refreshToggles = function(){
 	$('scent').classList.toggle('on', this.view.show_scent);
 	$('music').classList.toggle('on', !!this.playing);
 	$('sound').classList.toggle('on', this.sound.on);
+	$('notices').classList.toggle('on', this.notices);
 };
 
 GameController.prototype.bindPanel = function(){
@@ -737,7 +863,9 @@ GameController.prototype.bindPanel = function(){
 	}
 
 	click('help_button', function(){ $('help').hidden = false; });
-	click('help_close', function(){ $('help').hidden = true; });
+	Array.prototype.forEach.call($('help_tabs').children, function(tab, i){ tab.addEventListener('click', function(){ game.showHelp(i); }); });
+	this.showHelp(0);
+	['help_close', 'help_cross'].forEach(function(id){ click(id, function(){ $('help').hidden = true; }); });
 	click('experiment', function(){ if(!game.net) game.startLocal({experiment: true}); });
 	click('map', function(){ view.overview(); });
 	click('black_nest', nest(0));
@@ -766,6 +894,12 @@ GameController.prototype.bindPanel = function(){
 		remember('sound', game.sound.on ? 'on' : 'off');
 		game.refreshToggles();
 	});
+	click('notices', function(){
+		game.notices = !game.notices;
+		remember('notices', game.notices ? 'on' : 'off');
+		$('messages').textContent = '';
+		game.refreshToggles();
+	});
 	click('auto_jobs', function(){ game.command({type: 'auto', what: 'jobs', on: !(view.now && view.now.auto[0])}); });
 	click('auto_caste', function(){ game.command({type: 'auto', what: 'caste', on: !(view.now && view.now.auto[1])}); });
 	click('dig_hole', function(){ game.command({type: 'dig'}); });
@@ -783,7 +917,7 @@ GameController.prototype.bindPanel = function(){
 		game.refreshToggles();
 	});
 	click('music', function(){
-		game.audio = game.audio || new Audio('music/theme.ogg');
+		game.audio = game.audio || new Audio('music/theme.mp3');
 		game.audio.loop = true;
 		game.audio.volume = 0.3;		//not louder than what the ants hear
 		game.playing = !game.playing;
@@ -801,24 +935,37 @@ GameController.prototype.bindPanel = function(){
 	});
 	click('pause', function(){ game.togglePause(); });
 	click('speed', function(){ game.setSpeed((game.speed + 1) % SPEEDS.length); });
-	click('menu_button', function(){ if(game.net) game.leave(); else game.openMenu(); });
+	this.motto = $('menu_text').textContent;
+	['menu_button', 'panel_menu'].forEach(function(id){ click(id, function(){ if(!game.is_demo) game.openMenu(); }); });
 
-	click('resume', function(){ $('menu').hidden = true; });
+	['resume', 'menu_close'].forEach(function(id){ click(id, function(){ $('menu').hidden = true; }); });
+	click('exit_game', function(){ game.leave(); });
 	click('play', function(){
-		remember('level', $('level').value);
 		game.startLocal({level: [0.6, 1, 1.35][$('level').value - 1]});
 	});
 	click('full', function(){
-		remember('level', $('level').value);
 		game.startFull({level: [0.6, 1, 1.35][$('level').value - 1]});
 	});
 	click('continue_quick', function(){ game.goOn('quick'); });
 	click('continue_full', function(){ game.goOn('full'); });
 	click('quick', function(){ game.startOnline(null); });
-	click('friends', function(){ $('friends_choice').hidden = !$('friends_choice').hidden; });
+	Array.prototype.forEach.call(document.querySelectorAll('#menu .opener'), function(button){
+		button.addEventListener('click', function(){ game.openPart(button.getAttribute('aria-controls')); });
+	});
+	//how strong the computer is can be chosen in two places, and is the same
+	Array.prototype.forEach.call(document.querySelectorAll('.level'), function(choice, i, all){
+		choice.value = remember('level') || '2';
+		choice.addEventListener('change', function(){
+			remember('level', choice.value);
+			Array.prototype.forEach.call(all, function(other){ other.value = choice.value; });
+		});
+	});
+	click('friends', function(){ game.openFriends($('friends_choice').hidden); });
 	click('friends_teams', function(){ game.newRoom(false); });
 	click('friends_together', function(){ game.newRoom(true); });
 	click('join', function(){ game.startOnline(game.roomInLink(), true); });
+	click('friend_join', function(){ game.joinFriend(); });
+	$('friend_link').addEventListener('keydown', function(event){ if(event.key === 'Enter') game.joinFriend(); });
 	click('last_room', function(){ game.startOnline(game.roomName(remember('room')), true); });
 	click('not_join', function(){ game.leave(); });
 	click('waiting_play', function(){
@@ -839,7 +986,8 @@ GameController.prototype.bindPanel = function(){
 		} else if(game.options.full) game.startFull(game.options);
 		else game.startLocal(game.options);
 	});
-	click('over_menu', function(){ game.leave(); });
+	//online the next game in the room comes soon
+	click('over_menu', function(){ if(game.net) game.openMenu(); else game.leave(); });
 	click('waiting_leave', function(){ game.leave(); });
 	click('invite', function(){ game.showInvite($('room').hidden); });
 	click('room_close', function(){ game.showInvite(false); });
@@ -910,9 +1058,6 @@ GameController.prototype.bindPanel = function(){
 	small.addEventListener('contextmenu', function(event){ event.preventDefault(); });
 
 	$('name').value = remember('name') || 'Ant ' + (10 + Math.floor(Math.random() * 90));
-	$('level').value = remember('level') || '2';
-	if(typeof Peer === 'undefined')
-		$('quick').disabled = $('friends').disabled = $('join').disabled = true;
 };
 
 //The buttons Recruit and More open a few others above them. One at a time, and
@@ -952,7 +1097,7 @@ GameController.prototype.showMarks = function(snapshot){
 	$('tube_black').classList.toggle('moves', side === 0);
 	$('tube_red').classList.toggle('moves', side === 1);
 	['tube_you', side ? 'tube_red' : 'tube_black'].forEach(function(id, i){
-		$(id).querySelector('.mark').style.bottom = marks[i] + '%';
+		$(id).querySelector('.mark').style.left = marks[i] + '%';
 		$(id).title = i ? 'Drag the line: when your colony is weaker than that, you are told' : 'Drag the line: when you are weaker than that, another ant comes to feed you';
 	});
 	//whoever runs the game has to know. It may be another one by now
@@ -963,7 +1108,7 @@ GameController.prototype.showMarks = function(snapshot){
 	if(!this.is_demo && !snapshot.landing && snapshot.colonies[side].queen && health < marks[1]){
 		if(!this.warned || now - this.warned > 60000){
 			this.warned = now;
-			this.say('Your colony is hungry. Find food!');
+			this.notice('Your colony is hungry. Find food!');
 		}
 	} else if(health > marks[1] + 5){
 		this.warned = 0;
@@ -973,23 +1118,30 @@ GameController.prototype.showMarks = function(snapshot){
 GameController.prototype.bindMarks = function(){
 	var game = this;
 	['tube_you', 'tube_black', 'tube_red'].forEach(function(id, i){
-		var tube = $(id), which = i ? 1 : 0;
+		//held: how far from the line it was taken, or null when it is not held
+		var tube = $(id), mark = tube.querySelector('.mark'), which = i ? 1 : 0, held = null;
 		function set(value){
 			game.marks[which] = Math.max(0, Math.min(which ? 100 : Sim.MOST_MARK, Math.round(value)));
 			remember('mark' + which, game.marks[which]);
-			tube.querySelector('.mark').style.bottom = game.marks[which] + '%';
+			mark.style.left = game.marks[which] + '%';
 			game.warned = 0;
 		}
 		function drag(event){
-			if(!tube.classList.contains('moves')) return;
 			var box = tube.querySelector('.bar').getBoundingClientRect();
-			set((box.bottom - event.clientY) / box.height * 100);
+			set((event.clientX - held - box.left) / box.width * 100);
 		}
 		tube.addEventListener('pointerdown', function(event){
+			var line = mark.getBoundingClientRect(), on_line = event.target === mark;
+			//a finger beside the line swipes the panel. A mouse can click anywhere on the bar
+			if(!tube.classList.contains('moves') || !on_line && event.pointerType === 'touch') return;
+			held = on_line ? event.clientX - line.left - line.width / 2 : 0;
 			if(tube.setPointerCapture) try { tube.setPointerCapture(event.pointerId); } catch(e){}
 			drag(event);
 		});
-		tube.addEventListener('pointermove', function(event){ if(event.buttons) drag(event); });
+		tube.addEventListener('pointermove', function(event){ if(held !== null) drag(event); });
+		['pointerup', 'pointercancel'].forEach(function(name){
+			tube.addEventListener(name, function(){ held = null; });
+		});
 	});
 	$('tube_you').classList.add('moves');
 };
@@ -1169,7 +1321,7 @@ GameController.prototype.drawPanel = function(snapshot){
 
 	var you = snapshot.you, side = snapshot.side;
 	function bar(id, value){
-		$(id).firstElementChild.style.height = Math.max(0, Math.min(100, value)) + '%';
+		$(id).firstElementChild.style.width = Math.max(0, Math.min(100, value)) + '%';
 		$(id).title = Math.round(value) + '%';
 	}
 	bar('health_you', you ? Math.min(you.energy, you.hp) : 0);

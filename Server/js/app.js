@@ -3,14 +3,13 @@
  * version 3 or later.
  *
  * Starts the game, on a web page or in the desktop app (see the folder Desktop).
- * And what is different in that app: updates, links from friends, for which it
- * has no address bar, and the full screen.
+ * And what is different in that app: updates and the full screen.
  */
 (function(){
 
 var APP = window.OpenAntApp || null, seen = '';
 
-window.addEventListener('load', function(){
+document.addEventListener('DOMContentLoaded', function(){
 	OpenAnt = new Prime();
 	OpenAnt.run();
 });
@@ -54,7 +53,6 @@ GameController.prototype.bindApp = function(){
 	}
 
 	show('app', true);
-	show('friend_row', true);
 	$('app_check').addEventListener('click', function(){
 		seen = '';		//who asks wants to see it, also after "Later"
 		APP.check();
@@ -67,16 +65,6 @@ GameController.prototype.bindApp = function(){
 		APP.restart();
 	});
 	$('update_later').addEventListener('click', function(){ show('update', false); });
-
-	function join(){
-		var text = $('friend_link').value.trim(), room = game.roomName(text.split('#').pop());
-		$('menu_error').textContent = room ? '' : 'That is not a link to a game. It looks like ' + APP.site + '#r-ab12cde';
-		if(!room) return;
-		$('friend_link').value = '';
-		game.startOnline(room, true);
-	}
-	$('friend_join').addEventListener('click', join);
-	$('friend_link').addEventListener('keydown', function(event){ if(event.key === 'Enter') join(); });
 
 	APP.changed(follow);
 	APP.state().then(follow);

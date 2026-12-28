@@ -2,6 +2,8 @@ Open Ant is an open source game inspired by [Sim Ant][1]. It runs in the browser
 
 **[Play it now](https://rinum.github.io/OpenAnt/)**, on a computer, tablet or phone.
 
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?logo=buymeacoffee&logoColor=black)][14]
+
 # The game
 
 You are the yellow ant of the black colony. Your nest mates gather food, dig and raise the young by themselves. You set
@@ -10,8 +12,8 @@ how many of them do what, and lead them into battle. Kill the red queen before t
 * **Play alone** against the computer: easy, normal or hard. Kill the red queen on one patch of ground.
 * **Full game**: land as a young queen, raise winged ants, send them on mating flights and spread over the yard and into
   the house. You win when no red colony is left and most of the house is yours.
-* **Quick match**: join whoever is playing right now, up to 8 in a game.
-* **Play with friends**: send them a link. Black against red, or everybody against the computer.
+* **Quick match**: join whoever is playing right now, up to 8 in a game. Friends can come along with the link or the code.
+* **Play with friends**: send them a link, or tell them the code of the room. Black against red, or everybody against the computer.
 * **Experiment**: put down food, ants, rocks, bugs or a rain storm and see what happens. Only when you play alone.
 
 A game on your own is kept in the browser, so you can go on later.
@@ -43,13 +45,15 @@ updates itself.
 
 * **Linux:** open the `.deb` file and press Install. On Ubuntu 24.04 and what is made from it, like Zorin OS 18, take this one:
   a security rule there stops the AppImage. To use the AppImage elsewhere, allow it to run as a program first.
-* **Windows** does not know who made it. Press *More info*, then *Run anyway*. It takes a moment to start.
+* **Windows** does not know who made it. Press *More info*, then *Run anyway*. The first start takes a while,
+  because it unpacks itself into `%LOCALAPPDATA%\OpenAnt` (about 320 MB). After that it starts at once. To remove the game,
+  delete that folder, too.
 * **Mac:** unpack it and open the app. The first time, macOS refuses: go to *System Settings*, *Privacy & Security*, and
   press *Open Anyway*.
 
 The app looks for a new version of the game when it starts and every few hours. It never interrupts a game: the menu says when
 one is ready. There you can also check yourself, or switch that off. Friends in the app and in browsers play together. To join
-a friend from the app, paste the link in the menu.
+a friend from the app, type the code of the room (or paste the link) under **Play with friends**.
 
 # Try it on your computer
 
@@ -100,6 +104,7 @@ Good to know:
 * `Server/js/openant.js`: puts it together, mouse, keys and the panel.
 * `Server/js/app.js`: starts the game, and what is different in the desktop app.
 * `Server/js/windows.js`: the graphs and the map of the yard.
+* `Server/js/loading.js`: runs first, fetches the pictures and shows how far it is.
 * `Server/js/Prime`: the small framework underneath.
 
 Tests of the rules, and computer against computer:
@@ -112,6 +117,7 @@ The folder `Desktop` has the app around the game, made with [Electron][9]:
 * `Desktop/main.js`: the window. The game runs in it as in a browser, without access to the computer.
 * `Desktop/preload.js`: the few things that the game may ask of the app.
 * `Desktop/updates.js`: fetches new versions of the game, and goes back when one does not start.
+* `Desktop/build/portable.nsi`: the start of the Windows program, which unpacks the app the first time.
 
 To try the app, to test the updates, and to build it for the system you are on (the result is in `Desktop/dist`):
 
@@ -149,9 +155,13 @@ connection to Maxis or its owners.
 Did your art, music, code or anything else from the [2011 version][7] end up in this game? [Reach out to me][8] and I will
 add you here.
 
+# Support the game
+
+OpenAnt is free, all of it, and stays that way. If you enjoy it, you can [buy me a coffee][14].
+
 # License
 
-[GNU General Public License v3][6]. `peerjs.min.js` and `moment.min.js` are under the MIT license.
+[GNU General Public License v3][6]. `peerjs.min.js` is under the MIT license.
 
 [1]: http://en.wikipedia.org/wiki/SimAnt
 [3]: https://nodejs.org/
@@ -165,3 +175,4 @@ add you here.
 [11]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-linux.AppImage
 [12]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-windows.exe
 [13]: https://github.com/Rinum/OpenAnt/releases/latest/download/OpenAnt-mac.zip
+[14]: https://buymeacoffee.com/rinum

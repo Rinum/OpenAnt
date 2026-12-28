@@ -13,7 +13,7 @@
 var W = 64, H = 32, TILE = 32, SHEET = 8;		//the ground repeats after so many tiles
 var FAR = 2;									//how many tiles the largest things reach
 
-var Ground = {}, sheets = null, soft = {}, sprites = {}, boulders = {}, scrap = null;
+var Ground = {}, sheets = null, soft = {}, sprites = {}, boulders = {};
 
 function canvasOf(w, h){
 	var canvas = document.createElement('canvas');
@@ -37,7 +37,7 @@ function dice(start){
 
 //The team's tiles, turned in the four ways that keep their fine checks in step
 function spread(images){
-	var canvas = canvasOf(SHEET * TILE, SHEET * TILE), c = canvas.getContext('2d');
+	var canvas = canvasOf(SHEET * TILE, SHEET * TILE), c = canvas.getContext('2d', {willReadFrequently: true});
 	for(var y = 0; y < SHEET; y++)
 		for(var x = 0; x < SHEET; x++){
 			var luck = mix(x * 131 + y * 7919 + 77), way = Math.floor(luck * 4), a = way & 1 ? 0 : 1, b = way & 1, flip = way & 2 ? -1 : 1;
@@ -49,7 +49,7 @@ function spread(images){
 
 //a tile that fades away at its sides, to lay it on other ground
 function fade(image){
-	var canvas = canvasOf(TILE, TILE), c = canvas.getContext('2d');
+	var canvas = canvasOf(TILE, TILE), c = canvas.getContext('2d', {willReadFrequently: true});
 	c.drawImage(image, 0, 0);
 	var pixels = c.getImageData(0, 0, TILE, TILE);
 	for(var y = 0; y < TILE; y++)
@@ -65,7 +65,6 @@ Ground.prepare = function(images, rocks){
 	soft = {};
 	for(var t = 1; t < Sim.BOULDER; t++) soft[t] = fade(images['t' + t]);
 	Ground.rocks = rocks;
-	scrap = canvasOf(TILE, TILE);
 	sprites = {};
 	KINDS.forEach(function(kind){
 		sprites[kind[0]] = [];
@@ -84,9 +83,12 @@ function brush(c){
 	return function(x, y, r, color){
 		c.fillStyle = color;
 		if(r <= 0.6) return c.fillRect(Math.round(x), Math.round(y), 1, 1);
-		for(var dy = -Math.ceil(r); dy <= r; dy++)
-			for(var dx = -Math.ceil(r); dx <= r; dx++)
-				if(dx * dx + dy * dy <= r * r) c.fillRect(Math.round(x) + dx, Math.round(y) + dy, 1, 1);
+		x = Math.round(x);
+		y = Math.round(y);
+		for(var dy = -Math.floor(r); dy <= r; dy++){
+			var half = Math.floor(Math.sqrt(r * r - dy * dy));
+			c.fillRect(x - half, y + dy, 2 * half + 1, 1);
+		}
 	};
 }
 
@@ -267,15 +269,22 @@ function boulder(tiles, seed){
 	}
 	//One smooth hill over all of the boxes. The stone begins at a certain height
 	var FOOT = 0.62, high = new Float32Array(w * h), deep = new Uint8Array(w * h);
+	//how much each box adds goes down with the distance: first sideways, then up and down
+	function slope(long, from, more){
+		var out = new Float64Array(long);
+		for(var k = 0; k < long; k++){
+			var d = k + 0.5 - from;
+			d -= Math.max(0, Math.min(more, d));
+			out[k] = Math.exp(-d * d / 260);
+		}
+		return out;
+	}
+	var wides = boxes.map(function(b){ return slope(w, b[0], b[2]); }), highs = boxes.map(function(b){ return slope(h, b[1], b[3]); });
 	for(y = 0; y < h; y++)
 		for(x = 0; x < w; x++){
 			var sum = 0;
-			boxes.forEach(function(b){
-				var dx = x + 0.5 - b[0], dy = y + 0.5 - b[1];
-				dx -= Math.max(0, Math.min(b[2], dx));
-				dy -= Math.max(0, Math.min(b[3], dy));
-				sum += Math.exp(-(dx * dx + dy * dy) / 260);
-			});
+			for(i = 0; i < boxes.length; i++) sum += wides[i][x] * highs[i][y];
+			if(sum <= FOOT / 1.17) continue;		//too low, whatever the dents do
 			i = y * w + x;
 			sum *= 1 + 0.17 * dents(x, y, 17, 1);
 			if(sum <= FOOT) continue;
@@ -329,33 +338,58 @@ function green(terrain, x, y){
 	return count ? sum / count : 0.5;
 }
 
-//the ground of one tile at 0, 0 of a canvas
-function paintSoil(terrain, x, y){
-	var c = scrap.getContext('2d'), pixels = c.createImageData(TILE, TILE), corners = [], i, px, py;
-	for(i = 0; i < 9; i++) corners.push(green(terrain, x - 1 + i % 3, y - 1 + Math.floor(i / 3)));
-	var fromX = x % SHEET * TILE, fromY = y % SHEET * TILE;
-	//how green it is changes slowly: once for every 4 by 4 pixels is enough
-	var part = [];
-	for(py = 2; py < TILE; py += 4)
-		for(px = 2; px < TILE; px += 4){
-			//between the middles of four tiles
-			var fx = (px + 0.5) / TILE + 0.5, fy = (py + 0.5) / TILE + 0.5, ix = Math.floor(fx), iy = Math.floor(fy), k = iy * 3 + ix;
-			fx -= ix;
-			fy -= iy;
-			var much = (corners[k] * (1 - fx) + corners[k + 1 > 8 ? 8 : k + 1] * fx) * (1 - fy) + (corners[Math.min(8, k + 3)] * (1 - fx) + corners[Math.min(8, k + 4)] * fx) * fy;
-			//and not the same everywhere
-			much += 0.16 * Math.sin((x * TILE + px) * 0.071 + 2 * Math.sin((y * TILE + py) * 0.023)) + 0.16 * Math.sin((y * TILE + py) * 0.083 + 2 * Math.sin((x * TILE + px) * 0.019));
-			part.push(Math.max(0, Math.min(1, (much - 0.2) * 1.5)));
+//The ground of the tiles from x0, y0 to x1, y1. All in one picture: one for each
+//tile takes several times as long.
+function paintSoil(c, terrain, x0, y0, x1, y1){
+	var wide = (x1 - x0 + 1) * TILE, pixels = c.createImageData(wide, (y1 - y0 + 1) * TILE), data = pixels.data;
+	var bare = sheets[0], grown = sheets[1], dots = new Uint32Array(data.buffer), bare_dots = new Uint32Array(bare.buffer), grown_dots = new Uint32Array(grown.buffer);
+	var greens = [], across = x1 - x0 + 3, corners = [], part = new Float64Array(64), sway = [], x, y, i, px, py;
+	for(x = x0; x <= x1; x++)
+		for(px = 2; px < TILE; px += 4) sway.push(2 * Math.sin((x * TILE + px) * 0.019));
+	for(y = y0 - 1; y <= y1 + 1; y++)
+		for(x = x0 - 1; x <= x1 + 1; x++) greens.push(green(terrain, x, y));
+	for(y = y0; y <= y1; y++)
+		for(x = x0; x <= x1; x++){
+			for(i = 0; i < 9; i++) corners[i] = greens[(y - y0 + Math.floor(i / 3)) * across + x - x0 + i % 3];
+			//how green it is changes slowly: once for every 4 by 4 pixels is enough
+			i = 0;
+			for(py = 2; py < TILE; py += 4){
+				var up = 2 * Math.sin((y * TILE + py) * 0.023);
+				for(px = 2; px < TILE; px += 4){
+					//between the middles of four tiles
+					var fx = (px + 0.5) / TILE + 0.5, fy = (py + 0.5) / TILE + 0.5, ix = Math.floor(fx), iy = Math.floor(fy), k = iy * 3 + ix;
+					fx -= ix;
+					fy -= iy;
+					var much = (corners[k] * (1 - fx) + corners[k + 1 > 8 ? 8 : k + 1] * fx) * (1 - fy) + (corners[Math.min(8, k + 3)] * (1 - fx) + corners[Math.min(8, k + 4)] * fx) * fy;
+					//and not the same everywhere
+					much += 0.16 * Math.sin((x * TILE + px) * 0.071 + up) + 0.16 * Math.sin((y * TILE + py) * 0.083 + sway[(x - x0) * 8 + (px >> 2)]);
+					part[i++] = Math.max(0, Math.min(1, (much - 0.2) * 1.5));
+				}
+			}
+			for(py = 0; py < TILE; py++){
+				var from = (y % SHEET * TILE + py) * SHEET * TILE + x % SHEET * TILE, to = ((y - y0) * TILE + py) * wide + (x - x0) * TILE;
+				for(px = 0; px < TILE; px += 4, from += 4, to += 4){
+					much = part[(py >> 2) * 8 + (px >> 2)];
+					if(much === 0 || much === 1){		//no need to mix
+						var only = much ? grown_dots : bare_dots;
+						for(i = 0; i < 4; i++) dots[to + i] = only[from + i];
+					} else {
+						mixDots(data, to * 4, bare, grown, from * 4, much);
+					}
+				}
+			}
 		}
-	for(py = 0; py < TILE; py++)
-		for(px = 0; px < TILE; px++){
-			much = part[(py >> 2) * 8 + (px >> 2)];
-			var from = ((fromY + py) * SHEET * TILE + fromX + px) * 4, to = (py * TILE + px) * 4;
-			for(i = 0; i < 3; i++) pixels.data[to + i] = sheets[0][from + i] + (sheets[1][from + i] - sheets[0][from + i]) * much;
-			pixels.data[to + 3] = 255;
-		}
-	c.putImageData(pixels, 0, 0);
-	return scrap;
+	c.putImageData(pixels, x0 * TILE, y0 * TILE);
+}
+
+//four dots next to each other
+function mixDots(data, to, bare, grown, from, much){
+	for(var end = to + 16; to < end; to += 4, from += 4){
+		data[to] = bare[from] + (grown[from] - bare[from]) * much;
+		data[to + 1] = bare[from + 1] + (grown[from + 1] - bare[from + 1]) * much;
+		data[to + 2] = bare[from + 2] + (grown[from + 2] - bare[from + 2]) * much;
+		data[to + 3] = 255;
+	}
 }
 
 //the tiles of the boulder that a tile is a part of, the first one first
@@ -391,8 +425,7 @@ Ground.paint = function(c, terrain, x0, y0, x1, y1){
 	c.beginPath();
 	c.rect(x0 * TILE, y0 * TILE, (x1 - x0 + 1) * TILE, (y1 - y0 + 1) * TILE);
 	c.clip();
-	for(y = y0; y <= y1; y++)
-		for(x = x0; x <= x1; x++) c.drawImage(paintSoil(terrain, x, y), x * TILE, y * TILE);
+	paintSoil(c, terrain, x0, y0, x1, y1);
 	for(y = Math.max(0, y0 - FAR); y <= Math.min(H - 1, y1 + FAR); y++)
 		for(x = Math.max(0, x0 - FAR); x <= Math.min(W - 1, x1 + FAR); x++) list.push([x, y, at(terrain, x, y), y * W + x]);
 	//small holes and craters, but not so many that the ground looks like a sieve

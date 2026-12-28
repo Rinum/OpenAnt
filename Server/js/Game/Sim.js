@@ -354,6 +354,7 @@ Sim.prototype.newColony = function(side){
 		alarm: new Float32Array(LAYER),	//scent that makes ants stay and fight
 		captain: -1,			//the ant that leads a colony without players
 		call: null,				//{tile, war, until}
+		ways: [],				//the same for each room
 		stored: 0,
 		tunnels: 0,
 		faces: [],				//where the nest is being dug, see digSpot
@@ -1117,6 +1118,9 @@ Sim.prototype.runAnt = function(ant){
 	ant.alarmed = false;
 	if(ant.raiding)
 		return this.runRaider(ant);
+	//those who are called while they bring food put it away first
+	if(ant.leader !== null && ant.food && under(ant.at) && nestOf(ant.at) === ant.side && colony.home[ant.at] >= 0)
+		return this.runCarrier(ant, colony);
 	if(ant.leader !== null)
 		return this.runRecruit(ant);
 	if(ant.called)
@@ -1266,7 +1270,7 @@ Sim.prototype.charge = function(ant, radius){
 };
 
 /*
- * The captain of a colony without players, SimAnt's Red Terminator. It walks
+ * The captain of a colony without players, such as the Red Captain. It walks
  * around outside, calls others to a pile of food, and calls soldiers together
  * when enemies come near.
  */
@@ -2380,7 +2384,7 @@ var SAVED = ['level', 'experiment', 'house', 'campaign', 'landing', 'seed', 'now
 	'spider', 'spider_due', 'bugs', 'caterpillar_due', 'lion_due', 'event', 'event_due', 'water', 'corpses', 'version'];
 
 //not worth sending: it can be worked out again
-var UNSAVED = {home: true, exit: true, nursery: true, store: true, shelf: true, spare: true, messy: true, restock: true, rally: true, queen: true, trail: true, alarm: true};
+var UNSAVED = {home: true, exit: true, nursery: true, store: true, ways: true, shelf: true, spare: true, messy: true, restock: true, rally: true, queen: true, trail: true, alarm: true};
 
 var ANT_SAVED = ['id', 'side', 'kind', 'at', 'next', 'gone', 'dir', 'hp', 'food', 'job', 'heading', 'guard', 'leader', 'raiding', 'called', 'player'];
 
@@ -2638,7 +2642,7 @@ Sim.prototype.describe = function(id){
 	else does = {forage: 'Looks for food', dig: 'Digs', nurse: 'Nurses the young'}[ant.job];
 	var name = (ant.side ? 'Red ' : 'Black ') + (ant.kind === BREEDER ? (ant.id % 2 ? 'male' : 'young queen') : NAMES[ant.kind]);
 	if(player) name = 'Yellow ant, a ' + NAMES[ant.kind];
-	else if(ant.id === colony.captain && !this.playersOf(ant.side).length) name = (ant.side ? 'Red' : 'Black') + ' Terminator';
+	else if(ant.id === colony.captain && !this.playersOf(ant.side).length) name = (ant.side ? 'Red' : 'Black') + ' Captain';
 	var most = HP[ant.kind] + (player ? PLAYER_BONUS_HP : 0);
 	return {id: id, name: name, does: does, health: Math.max(1, Math.min(100, Math.round(100 * ant.hp / most)))};
 };
