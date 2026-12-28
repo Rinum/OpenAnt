@@ -11,34 +11,33 @@
 		<link rel="stylesheet" href="css/normalize.min.css">
 		<link rel="stylesheet" href="css/game.css">
 
-		<!-- Modules -->
-		<script src="js/Prime/Modules/moment.min.js"></script>
-		<script src="js/Prime/Modules/peerjs.min.js"></script>
+		<!-- Shows how far it is, and fetches the pictures meanwhile -->
+		<script src="js/loading.js"></script>
 
 		<!-- Libs -->
-		<script src="js/Prime/Libs/Polyfills.js"></script>
-		<script src="js/Prime/Libs/Prime.js"></script>
+		<script defer src="js/Prime/Libs/Prime.js"></script>
 
 		<!-- Game -->
-		<script src="js/Game/Sim.js"></script>
-		<script src="js/Game/Nature.js"></script>
-		<script src="js/Game/Nest.js"></script>
-		<script src="js/Game/Yard.js"></script>
-		<script src="js/Game/Food.js"></script>
-		<script src="js/Game/Critters.js"></script>
-		<script src="js/Game/Ants.js"></script>
-		<script src="js/Game/Spider.js"></script>
-		<script src="js/Game/Mower.js"></script>
-		<script src="js/Game/Soil.js"></script>
-		<script src="js/Game/Ground.js"></script>
-		<script src="js/Game/View.js"></script>
-		<script src="js/Game/Net.js"></script>
-		<script src="js/Game/Sound.js"></script>
-		<script src="js/openant.js"></script>
-		<script src="js/windows.js"></script>
+		<script defer src="js/Game/Sim.js"></script>
+		<script defer src="js/Game/Nature.js"></script>
+		<script defer src="js/Game/Nest.js"></script>
+		<script defer src="js/Game/Yard.js"></script>
+		<script defer src="js/Game/Food.js"></script>
+		<script defer src="js/Game/Critters.js"></script>
+		<script defer src="js/Game/Ants.js"></script>
+		<script defer src="js/Game/Spider.js"></script>
+		<script defer src="js/Game/Mower.js"></script>
+		<script defer src="js/Game/Soil.js"></script>
+		<script defer src="js/Game/Ground.js"></script>
+		<script defer src="js/Game/View.js"></script>
+		<script defer src="js/Game/Net.js"></script>
+		<script defer src="js/Game/Sound.js"></script>
+		<script defer src="js/openant.js"></script>
+		<script defer src="js/app.js"></script>
+		<script defer src="js/windows.js"></script>
 	</head>
-	<body onload="OpenAnt = new Prime(); OpenAnt.run();">
-		<div id="loading">Loading...</div>
+	<body>
+		<div id="loading"><div id="loading_text">Loading...</div><div id="loading_bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><div></div></div></div>
 		<div id="game">
 			<div id="panel_box">
 			<button id="panel_back" class="turn" title="Back" aria-label="Previous part of the menu" disabled></button>
@@ -62,7 +61,6 @@
 						<div class="tube" id="tube_black" aria-label="Health of the black colony"><div class="bar" id="health_black"><i></i><b class="mark"></b></div></div>
 						<div class="tube" id="tube_red" aria-label="Health of the red colony"><div class="bar" id="health_red"><i></i><b class="mark"></b></div></div>
 					</div>
-					<div class="letters" aria-hidden="true"><span>Y</span><span>B</span><span>R</span></div>
 				</div>
 				<div id="jobs_box">
 					<div class="label">What ants do <button id="auto_jobs" class="auto" title="The ants see for themselves what is needed">Auto</button></div>
@@ -97,6 +95,8 @@
 					<button id="graphs_button" class="button" title="How both colonies have done so far, and your score">Graphs</button>
 					<button id="sound" class="button" title="What the ants hear: footsteps, the lawn mower, rain, digging">Sound</button>
 					<button id="music" class="button">Music</button>
+					<button id="notices" class="button" title="Texts at the top of the map, about what happens in the game">Notices</button>
+					<button id="panel_menu" class="button" title="Pause, how to play, or exit">Menu</button>
 				</div>
 			</div>
 			<button id="panel_on" class="turn" title="More" aria-label="Next part of the menu"></button>
@@ -113,21 +113,22 @@
 					<button id="room_close" class="button" title="Close" aria-label="Close">&times;</button>
 					Invite friends with this link:<br>
 					<input id="room_link" readonly aria-label="Link to this room"> <button id="copy" class="button">Copy</button>
+					<div>In the app, or by hand: <b id="room_code" title="Type this under Play with friends"></b></div>
 					<div id="people" aria-live="polite"></div>
 					<div id="delay"></div>
 				</div>
 				<div id="tools" hidden>
 					<button class="button" data-tool="food">Food</button>
 					<button class="button" data-tool="pile">20 food</button>
-					<button class="button" data-tool="black">Black ant</button>
-					<button class="button" data-tool="red">Red ant</button>
+					<button class="button" data-tool="black">Black&nbsp;ant</button>
+					<button class="button" data-tool="red">Red&nbsp;ant</button>
 					<button class="button" data-tool="caterpillar">Caterpillar</button>
-					<button class="button" data-tool="sowbug">Sow bug</button>
+					<button class="button" data-tool="sowbug">Sow&nbsp;bug</button>
 					<button class="button" data-tool="spider">Spider</button>
 					<button class="button" data-tool="antlion">Ant lion</button>
 					<button class="button" data-tool="rock">Rock</button>
 					<button class="button" data-tool="boulder">Boulder</button>
-					<button class="button" data-tool="clear">Clear /&nbsp;dig</button>
+					<button class="button" data-tool="clear">Clear&nbsp;/&nbsp;dig</button>
 					<button class="button" data-tool="fill">Fill tunnel</button>
 					<button class="button" data-tool="trail">Food trail</button>
 					<button class="button" data-tool="alarm">Alarm scent</button>
@@ -138,10 +139,10 @@
 				</div>
 				<div id="orders">
 					<div id="ants_more" class="more" hidden>
-						<button id="recruit5" class="button" title="The five closest ants follow you (1)">Recruit 5</button>
-						<button id="recruit10" class="button" title="The ten closest ants follow you (2)">Recruit 10</button>
+						<button id="recruit5" class="button" title="The five closest ants follow you (1)">Recruit&nbsp;5</button>
+						<button id="recruit10" class="button" title="The ten closest ants follow you (2)">Recruit&nbsp;10</button>
 						<button id="exchange" class="button" title="Change places with another ant, such as a soldier (X)">Exchange</button>
-						<button id="release_half" class="button" title="Send half of your followers back to work (3)" disabled>Release &frac12;</button>
+						<button id="release_half" class="button" title="Send half of your followers back to work (3)" disabled>Release&nbsp;&frac12;</button>
 						<button id="release" class="button" title="Send your followers back to work (4)" disabled>Release</button>
 					</div>
 					<div id="game_more" class="more" hidden>
@@ -149,7 +150,7 @@
 						<button id="alarm" class="button" title="Leave alarm scent behind you: ants that smell it stay there and fight (0)">Alarm</button>
 						<button id="scent" class="button" title="Show the trails to food">Scent</button>
 						<button id="pause" class="button" title="Pause (P)">Pause</button>
-						<button id="speed" class="button" title="How fast time goes by (+ and -)">Speed 1&times;</button>
+						<button id="speed" class="button" title="How fast time goes by (+ and -)">Speed&nbsp;1&times;</button>
 						<button id="invite" class="button" title="Show the link to this room" hidden>Invite</button>
 						<button id="yard_button" class="button" title="The whole yard and the house" hidden>Yard</button>
 						<button id="menu_button" class="button">Menu</button>
@@ -176,42 +177,74 @@
 
 		<div id="menu" class="window" hidden>
 			<div>
+				<button id="menu_close" class="button cross" title="Back to the game" aria-label="Back to the game" hidden>&times;</button>
 				<h1><canvas id="logo" width="290" height="74" role="img" aria-label="OpenAnt"></canvas></h1>
-				<p>Raise a colony. Defeat the other queen.</p>
+				<p id="menu_text">Raise a colony. Defeat the other queen.</p>
 				<p id="menu_error" role="alert"></p>
-				<button id="resume" class="button" hidden>Back to the game</button>
-				<p class="invited">This link leads to a game with your friends.</p>
-				<button id="join" class="button invited">Join your friend's game</button>
-				<div class="row other">
-					<button id="play" class="button">Play alone</button>
-					<select id="level" aria-label="Strength of the computer">
-						<option value="1">Easy</option>
-						<option value="2">Normal</option>
-						<option value="3">Hard</option>
-					</select>
+				<div id="update" role="status" hidden>
+					<b>A new version of the game is ready.</b>
+					<div class="row">
+						<button id="update_now" class="button">Restart&nbsp;now</button>
+						<button id="update_later" class="button">Later</button>
+					</div>
 				</div>
-				<button id="full" class="button other" title="Spread over 192 patches of ground and drive the humans out of the house">Full game: the yard and the house</button>
+				<div id="playing" class="row" hidden>
+					<button id="resume" class="button" title="Back to the game">Keep playing</button>
+					<button id="exit_game" class="button" title="To the main menu">Exit game</button>
+				</div>
+				<p class="invited">This link leads to a game with others.</p>
+				<button id="join" class="button invited">Join that game</button>
 				<div id="saved" class="row other" hidden>
-					<button id="continue_quick" class="button">Continue</button>
-					<button id="continue_full" class="button">Continue full game</button>
+					<button id="continue_quick" class="button">Continue quick game<small></small></button>
+					<button id="continue_full" class="button">Continue full game<small></small></button>
 				</div>
-				<hr>
-				<div class="row"><label for="name">Your name</label> <input id="name" maxlength="16" autocomplete="off"></div>
-				<button id="quick" class="button other">Quick match online</button>
-				<button id="friends" class="button other">Play with friends</button>
-				<div id="friends_choice" class="row other" hidden>
-					<button id="friends_teams" class="button">Black against red</button>
-					<button id="friends_together" class="button">All against the computer</button>
+
+				<!-- The buttons with an arrow open what is below them, one at a time -->
+				<button class="button other fresh opener" aria-expanded="false" aria-controls="alone_part">Play alone</button>
+				<div id="alone_part" class="part other" hidden>
+					<div class="row"><label for="level">The computer plays</label> <select id="level" class="level"><option value="1">Easy</option><option value="2">Normal</option><option value="3">Hard</option></select></div>
+					<button id="play" class="button" title="One patch of ground: kill the red queen">Quick game</button>
+					<button id="full" class="button" title="Spread over 192 patches of ground and drive the humans out of the house">Full game: yard and house</button>
+					<button id="menu_experiment" class="button" title="Put down food, ants, rocks or rain and see what happens">Experiment</button>
 				</div>
-				<button id="last_room" class="button other" title="The room with your friends where you played last" hidden>Back to the last room</button>
-				<p class="small">Online, players' browsers connect to each other directly, so other players could find out your IP address.</p>
-				<hr>
-				<div class="row">
-					<button id="not_join" class="button invited">Play something else</button>
-					<button id="menu_experiment" class="button other">Experiment</button>
-					<button id="menu_help" class="button">How to play</button>
+
+				<button class="button other fresh opener" aria-expanded="false" aria-controls="online_part">Play online</button>
+				<div id="online_part" class="part" hidden>
+					<div class="row"><label for="name">Your name</label> <input id="name" maxlength="16" autocomplete="off"></div>
+					<button id="quick" class="button other" title="Join whoever is playing right now">Quick match</button>
+					<button id="last_room" class="button other" title="The room where you played last" hidden>Back to the last room</button>
+					<button id="friends" class="button other" aria-expanded="false" aria-controls="friends_choice">Play with friends</button>
+					<div id="friends_choice" class="other" hidden>
+						<button id="friends_teams" class="button">Black against&nbsp;red</button>
+						<div class="row">
+							<button id="friends_together" class="button">Together against the computer</button>
+							<select class="level" aria-label="Strength of the computer"><option value="1">Easy</option><option value="2">Normal</option><option value="3">Hard</option></select>
+						</div>
+						<div class="row">
+							<input id="friend_link" aria-label="Code or link from a friend" placeholder="Code from a friend" autocomplete="off" autocapitalize="none" spellcheck="false">
+							<button id="friend_join" class="button">Join</button>
+						</div>
+					</div>
+					<p class="small">Players connect directly, so they could find out your IP address.</p>
 				</div>
-				<p class="small"><a href="https://github.com/Rinum/OpenAnt">Open source</a>, inspired by SimAnt.</p>
+
+				<button id="not_join" class="button invited">Play something else</button>
+				<button id="menu_help" class="button">How to play</button>
+
+				<div id="app" hidden>
+					<button class="button opener" aria-expanded="false" aria-controls="app_part">Updates and screen</button>
+					<div id="app_part" class="part small" hidden>
+						<div class="row">
+							<button id="app_check" class="button">Check for updates</button>
+							<button id="app_full" class="button" title="Also with the key F11">Full screen</button>
+						</div>
+						<div id="app_text" role="status"></div>
+						<label><input id="app_auto" type="checkbox"> Look for new versions by itself</label>
+						<div id="app_new" hidden>There is a new app, too. <button id="app_get" class="button">Download&nbsp;it</button></div>
+						<div id="app_version"></div>
+					</div>
+				</div>
+				<p id="about" class="small"><a href="https://github.com/Rinum/OpenAnt">Open source</a><span>, inspired by SimAnt</span> &middot; <a href="https://buymeacoffee.com/rinum" target="_blank" rel="noopener">Buy me a coffee</a></p>
 			</div>
 		</div>
 
@@ -261,59 +294,84 @@
 
 		<div id="help" class="window" hidden>
 			<div>
+				<button id="help_cross" class="button cross" title="Close" aria-label="Close">&times;</button>
 				<h2>How to play</h2>
-				<p>You are the <b>yellow ant</b>. Your colony gathers food, digs and raises young by itself. You lead it to food and into battle. <b>Win by killing the other queen.</b></p>
-				<ul>
-					<li><b>Click</b> to walk there. <b>Hold</b> on an ant or a bug to see what it is and does.</li>
-					<li><b>Double-click food</b> (green balls, up to four on a heap) to pick one up. Double-click in your nest to put it down.</li>
-					<li><b>Hungry?</b> The Eat button, or a double-click on yourself, eats the food you carry. Without food, an ant next to you feeds you.</li>
-					<li><b>Exit Nest</b>, the yellow button, leads you out, and <b>Enter Nest</b> back home. You can also double-click an entrance, or the sky over the nest.</li>
-					<li><b>Double-click dirt</b> in a nest to dig a tunnel. Double-click the grass at the top of the nest to dig a new way out; next to a hole it leads you outside. Outside, <b>Dig hole</b> under More makes a new entrance where you stand.</li>
-					<li><b>Double-click a small rock</b> to lift it. Press <b>Put down</b>, or double-click where you want it: around food, or on the entrance of the other nest. Nobody can move a <b>boulder</b>. The young in your nest can be carried too.</li>
-				</ul>
-				<p><b>Your colony</b></p>
-				<ul>
-					<li><b>Health:</b> the yellow bar is your ant, the others are the colonies. A colony with little food in store gets weaker. Drag the small lines: below the one on the yellow bar another ant comes to feed you, below the one of your colony you are told to find food.</li>
-					<li>Drag the knob in the first triangle to choose how many ants <b>forage</b>, <b>dig</b> and <b>nurse</b>. The second one sets what the eggs become: <b>soldiers</b> fight much better, but even a worker has a lucky bite now and then. <b>Auto</b> leaves it to the ants. <b>1, 2 and 3</b> next to them are settings to go back to: hold one to keep what you have now.</li>
-					<li><b>Recruit</b> ants, lead them to food and <b>Release</b> them there: they all carry some home, and others follow the trail.</li>
-				</ul>
-				<p><b>War</b></p>
-				<ul>
-					<li><b>Recruit</b> ants, then press <b>Attack!</b> to send them into the other nest, or lead them there yourself.</li>
-					<li><b>Alarm</b> leaves a scent behind you. Ants that smell it stay there and fight: post guards at food or at an entrance.</li>
-					<li><b>Exchange</b> lets you become another ant, such as a soldier. Or the queen, to dig her in deeper.</li>
-					<li>One of the red ants, the <b>Red Terminator</b>, calls the others together. Without it they scatter for a while.</li>
-				</ul>
-				<p><b>Out there</b></p>
-				<ul>
-					<li><b>Caterpillar:</b> harmless. When enough ants surround it, it turns into food.</li>
-					<li><b>Spider:</b> eats ants of both colonies. Only a big band can kill it: recruit ten ants or more, and expect to lose some. It never goes underground.</li>
-					<li><b>Ant lion:</b> sits in a pit. Ants that walk in slip down and are eaten. A band can kill it and eats it on the spot.</li>
-					<li><b>Sow bugs</b> only get in the way.</li>
-					<li>Your ants dig <b>rooms</b>: a deep chamber for the queen, a nursery for the eggs, and stores for the food. The young ants nurse, the old ones look for food, and the dead are carried out.</li>
-					<li><b>Rain</b> washes scents away and floods the deep parts of the nests. Climb, or drown.</li>
-					<li><b>Feet and the lawn mower</b> kill everything outside that is under them. When you hear them coming, get underground. Drag the first knob away from forage, and the others follow.</li>
-				</ul>
-				<p><b>Full game</b></p>
-				<ul>
-					<li>You begin as a young queen. Find a good place and press <b>Dig hole</b>.</li>
-					<li>With enough food in store, let some eggs become <b>breeders</b>. With males and young queens, open the <b>Yard</b> and start a mating flight. Every queen starts a new colony up to three patches away.</li>
-					<li>Win when no red ants are left and you hold 70% of the house.</li>
-				</ul>
-				<details>
-					<summary><b>About real ants</b></summary>
-					<ul>
-						<li>Almost all ants you see are sisters: workers and soldiers are females that lay no eggs of their own.</li>
-						<li>Ants have two stomachs, one for themselves and one to share with the others.</li>
-						<li>They find their way by smell. A trail that nobody uses fades away.</li>
-						<li>Queens and males have wings for one flight in their lives. After it, a queen drops hers and may lay eggs for many years.</li>
-						<li>Some ants keep aphids and drink the sweet honeydew they give. Others grow mushrooms.</li>
-						<li>An ant lion is the young of an insect that looks like a dragonfly.</li>
-					</ul>
-				</details>
-				<p class="with_mouse"><b>Camera:</b> drag, use the arrow keys or the edge of the screen. The wheel zooms. Space goes back to your ant. A right click on the small map sends it there.</p>
-				<p class="with_mouse"><b>Keys:</b> 1 and 2 recruit five or ten, 3 releases half, 4 all of them, X exchange, E eat, 0 alarm, P pause, + and - the speed when you play alone.</p>
-				<p class="with_touch"><b>Camera:</b> drag with one finger, pinch to zoom. The button with the yellow head goes back to your ant. Swipe the row of buttons at the edge for more.</p>
+				<div id="help_tabs" role="tablist" aria-label="How to play">
+					<button class="button" role="tab" id="help_tab0" aria-controls="help_page0">Basics</button>
+					<button class="button" role="tab" id="help_tab1" aria-controls="help_page1">Digging</button>
+					<button class="button" role="tab" id="help_tab2" aria-controls="help_page2">Colony</button>
+					<button class="button" role="tab" id="help_tab3" aria-controls="help_page3">War</button>
+					<button class="button" role="tab" id="help_tab4" aria-controls="help_page4">Dangers</button>
+					<button class="button" role="tab" id="help_tab5" aria-controls="help_page5">Full game</button>
+					<button class="button" role="tab" id="help_tab6" aria-controls="help_page6">Controls</button>
+					<button class="button" role="tab" id="help_tab7" aria-controls="help_page7">Real ants</button>
+				</div>
+				<div id="help_pages">
+					<div role="tabpanel" id="help_page0" aria-labelledby="help_tab0" hidden>
+						<p>You are the <b>yellow ant</b>. Your colony gathers food, digs and raises young by itself. You lead it to food and into battle. <b>Win by killing the other queen.</b></p>
+						<ul>
+							<li><b>Click</b> to walk there. <b>Hold</b> on an ant or a bug to see what it is and does.</li>
+							<li><b>Double-click food</b> (green berries, up to four on a heap) to pick one up. Double-click in your nest to put it down.</li>
+							<li><b>Hungry?</b> The Eat button, or a double-click on yourself, eats the food you carry. Without food, an ant next to you feeds you.</li>
+							<li><b>Exit Nest</b>, the yellow button, leads you out, and <b>Enter Nest</b> back home. You can also double-click an entrance, or the sky over the nest.</li>
+						</ul>
+					</div>
+					<div role="tabpanel" id="help_page1" aria-labelledby="help_tab1" hidden>
+						<ul>
+							<li><b>Double-click dirt</b> in a nest to dig a tunnel. Double-click the grass at the top of the nest to dig a new way out; next to a hole it leads you outside. Outside, <b>Dig hole</b> under More makes a new entrance where you stand.</li>
+							<li><b>Double-click a small rock</b> to lift it. Press <b>Put down</b>, or double-click where you want it: around food, or on the entrance of the other nest. Nobody can move a <b>boulder</b>. The young in your nest can be carried too.</li>
+							<li>Your ants dig <b>rooms</b>: a deep chamber for the queen, a nursery for the eggs, and stores for the food. The young ants nurse, the old ones look for food, and the dead are carried out.</li>
+						</ul>
+					</div>
+					<div role="tabpanel" id="help_page2" aria-labelledby="help_tab2" hidden>
+						<ul>
+							<li><b>Health:</b> yellow is your own ant, black and red show how well fed each colony is. Hungry ants fight badly. Drag the small lines left or right: when the yellow bar gets shorter than its line, another ant feeds you. When the bar of your colony does, you are told to find food.</li>
+							<li>Drag the knob in the first triangle to choose how many ants <b>forage</b>, <b>dig</b> and <b>nurse</b>. The second one sets what the eggs become: <b>soldiers</b> fight much better, but even a worker has a lucky bite now and then. <b>Auto</b> leaves it to the ants. <b>1, 2 and 3</b> next to them are settings to go back to: hold one to keep what you have now.</li>
+							<li><b>Recruit</b> ants, lead them to food and <b>Release</b> them there: they all carry some home, and others follow the trail.</li>
+						</ul>
+					</div>
+					<div role="tabpanel" id="help_page3" aria-labelledby="help_tab3" hidden>
+						<ul>
+							<li><b>Recruit</b> ants, then press <b>Attack!</b> to send them into the other nest, or lead them there yourself.</li>
+							<li><b>Alarm</b> leaves a scent behind you. Ants that smell it stay there and fight: post guards at food or at an entrance.</li>
+							<li><b>Exchange</b> lets you become another ant, such as a soldier. Or the queen, to dig her in deeper.</li>
+							<li>One of the red ants, the <b>Red Captain</b>, calls the others together. Without it they scatter for a while.</li>
+						</ul>
+					</div>
+					<div role="tabpanel" id="help_page4" aria-labelledby="help_tab4" hidden>
+						<ul>
+							<li><b>Caterpillar:</b> harmless. When enough ants surround it, it turns into food.</li>
+							<li><b>Spider:</b> eats ants of both colonies. Only a big band can kill it: recruit ten ants or more, and expect to lose some. It never goes underground.</li>
+							<li><b>Ant lion:</b> sits in a pit. Ants that walk in slip down and are eaten. A band can kill it and eats it on the spot.</li>
+							<li><b>Sow bugs</b> only get in the way.</li>
+							<li><b>Rain</b> washes scents away and floods the deep parts of the nests. Climb, or drown.</li>
+							<li><b>Feet and the lawn mower</b> kill everything outside that is under them. When you hear them coming, get underground. Drag the first knob away from forage, and the others follow.</li>
+						</ul>
+					</div>
+					<div role="tabpanel" id="help_page5" aria-labelledby="help_tab5" hidden>
+						<ul>
+							<li>You begin as a young queen. Find a good place and press <b>Dig hole</b>.</li>
+							<li>With enough food in store, let some eggs become <b>breeders</b>. With males and young queens, open the <b>Yard</b> and start a mating flight. Every queen starts a new colony up to three patches away.</li>
+							<li>Win when no red ants are left and you hold 70% of the house.</li>
+						</ul>
+					</div>
+					<div role="tabpanel" id="help_page6" aria-labelledby="help_tab6" hidden>
+						<p>Too many texts at the top? The cross closes one, and <b>Notices</b> in the panel turns them all off.</p>
+						<p class="with_mouse"><b>Camera:</b> drag, use the arrow keys or the edge of the screen. The wheel zooms. Space goes back to your ant. A right click on the small map sends it there.</p>
+						<p class="with_mouse"><b>Keys:</b> 1 and 2 recruit five or ten, 3 releases half, 4 all of them, X exchange, E eat, 0 alarm, P pause, + and - the speed when you play alone.</p>
+						<p class="with_touch"><b>Camera:</b> drag with one finger, pinch to zoom. The button with the yellow head goes back to your ant. Swipe the row of buttons at the edge for more.</p>
+					</div>
+					<div role="tabpanel" id="help_page7" aria-labelledby="help_tab7" hidden>
+						<ul>
+							<li>Almost all ants you see are sisters: workers and soldiers are females that lay no eggs of their own.</li>
+							<li>Ants have two stomachs, one for themselves and one to share with the others.</li>
+							<li>They find their way by smell. A trail that nobody uses fades away.</li>
+							<li>Queens and males have wings for one flight in their lives. After it, a queen drops hers and may lay eggs for many years.</li>
+							<li>Some ants keep aphids and drink the sweet honeydew they give. Others grow mushrooms.</li>
+							<li>An ant lion is the young of an insect that looks like a dragonfly.</li>
+						</ul>
+					</div>
+				</div>
 				<button id="help_close" class="button">Close</button>
 			</div>
 		</div>

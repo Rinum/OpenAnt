@@ -116,11 +116,36 @@ Sim.prototype.updateRooms = function(colony){
 		[2, 6, H].some(function(far){
 			for(i = LAYER + 5 * W; i < CELLS; i++)
 				if(sim.terrain[i] === TUNNEL && nestOf(i) === colony.side && sim.food[i] < Sim.FULL && !taken[i] && dry(i) &&
-						all.some(function(tile){ return apart(tile, i) <= far; })) shelves.push(i);
+						(!all.length || all.some(function(tile){ return apart(tile, i) <= far; }))) shelves.push(i);
 			return shelves.length > 0;
 		});
 	}
 	this.fill(colony.store, shelves);
+	//and the way to each room by itself, see wayToStore
+	colony.ways = colony.rooms.map(function(room){
+		var tiles = room.done ? room.tiles.filter(function(tile){ return shelves.indexOf(tile) >= 0; }) : [];
+		if(!tiles.length) return null;
+		var way = new Int16Array(CELLS);
+		sim.fill(way, tiles);
+		return way;
+	});
+};
+
+//An ant with food picks a room once and stays with it as long as it has space.
+//If it went to the closest free place all the time, everybody would turn around
+//whenever a piece is eaten in the first chamber, and again when that is filled:
+//they would run to and fro there and never put anything down.
+Sim.prototype.wayToStore = function(ant, colony){
+	var ways = colony.ways, best = under(ant.at) ? ways[ant.room] : null, i;
+	if(!best || best[ant.at] < 0){
+		best = null;
+		for(i = 0; i < ways.length && under(ant.at); i++)
+			if(ways[i] && ways[i][ant.at] >= 0 && (!best || ways[i][ant.at] < best[ant.at])){
+				best = ways[i];
+				ant.room = i;
+			}
+	}
+	return best || (colony.store[ant.at] >= 0 ? colony.store : colony.home);
 };
 
 //every second
@@ -170,13 +195,14 @@ Sim.prototype.runQueen = function(queen){
 };
 
 Sim.prototype.runCarrier = function(ant, colony){
-	var way = colony.store[ant.at] >= 0 ? colony.store : colony.home;
+	var way = this.wayToStore(ant, colony);
 	if(!under(ant.at)){
 		//the way back, for others to follow
 		colony.trail[ant.at] = Math.min(255, colony.trail[ant.at] + 60);
-	} else if(this.link[ant.at] < 0 && this.food[ant.at] < Sim.FULL && way[ant.at] === 0 && way === colony.store){
+	} else if(this.link[ant.at] < 0 && this.food[ant.at] < Sim.FULL && way[ant.at] === 0 && way !== colony.home){
 		this.putFood(ant.at);
 		ant.food = false;
+		ant.room = -1;
 		if(!ant.tidy) colony.stats.gathered++;
 		ant.tidy = false;
 		return;
