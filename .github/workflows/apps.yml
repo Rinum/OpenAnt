@@ -1,0 +1,131 @@
+# Builds the desktop apps, see the folder Desktop.
+#
+# When a release is published, the apps are added to it. With "Run workflow" on the
+# Actions page they are only built and tried out: they are then at the bottom of the
+# page of that run, for a week.
+name: Desktop apps
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Rules of the game
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        part: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node test/sim.js ${{ matrix.part }}
+        working-directory: Server
+      - run: node test/updates.js
+        working-directory: Desktop
+
+  build:
+    name: ${{ matrix.name }}
+    needs: test
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the Ubuntu that Zorin OS 18 and Linux Mint 22 are made from
+          - {name: Linux, system: ubuntu-24.04, target: --linux}
+          - {name: Windows, system: windows-2025, target: --win}
+          - {name: Mac, system: macos-15, target: --mac}
+    defaults:
+      run:
+        shell: bash
+        working-directory: Desktop
+    steps:
+      # the files as they are, or they would not be the same as on the website
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Desktop/package-lock.json
+      - run: npm ci
+
+      - name: The app gets the number of the release
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The tag has to look like v1.2.3, not $TAG"; exit 1; }
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+
+      - run: npm run dist -- ${{ matrix.target }}
+
+      - name: Try it (Linux)
+        if: matrix.name == 'Linux'
+        run: |
+          # as strict as a real computer with Ubuntu 24.04 or Zorin OS 18
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get update -q
+          sudo apt-get install -y -q ./dist/OpenAnt-linux.deb xvfb
+          xvfb-run -a openant --smoke="$PWD/deb.json" || true
+          cat deb.json; grep -q '"ok":true' deb.json
+          sudo apt-get remove -y -q openant
+          # an AppImage can not ask for the permission that it needs there
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          chmod +x dist/OpenAnt-linux.AppImage
+          xvfb-run -a dist/OpenAnt-linux.AppImage --appimage-extract-and-run --smoke="$PWD/appimage.json" || true
+          cat appimage.json; grep -q '"ok":true' appimage.json
+
+      - name: Try it (Windows)
+        if: matrix.name == 'Windows'
+        run: |
+          dist/OpenAnt-windows.exe --smoke="$(cygpath -w "$PWD/windows.json")" || true
+          cat windows.json; grep -q '"ok":true' windows.json
+
+      - name: Try it (Mac)
+        if: matrix.name == 'Mac'
+        run: |
+          unzip -q dist/OpenAnt-mac.zip -d try
+          codesign --verify --deep try/OpenAnt.app
+          try/OpenAnt.app/Contents/MacOS/OpenAnt --smoke="$PWD/mac.json" || true
+          cat mac.json; grep -q '"ok":true' mac.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenAnt-${{ matrix.name }}
+          path: |
+            Desktop/dist/OpenAnt-linux.deb
+            Desktop/dist/OpenAnt-linux.AppImage
+            Desktop/dist/OpenAnt-windows.exe
+            Desktop/dist/OpenAnt-mac.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Add them to the release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: apps
+          merge-multiple: true
+      - run: gh release upload "$TAG" apps/* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}

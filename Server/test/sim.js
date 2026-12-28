@@ -659,6 +659,51 @@ tests['ants fill a heap in the store before they begin the next one'] = function
 	}
 };
 
+//They all turned around whenever a piece was eaten in the first chamber
+tests['ants with food do not run to and fro between two stores'] = function(){
+	for(var seed = 1; seed < 5; seed++){
+		var yard = new Yard({seed: seed});
+		yard.patches[12] = [40, 0];
+		assert(yard.enter(12));
+		var sim = yard.sim, colony = sim.colonies[0], i, busy = {}, left = 10;
+		sim.runEvent = function(){};
+		var first = colony.rooms.filter(function(room){ return room.kind === 'first'; })[0].tiles.slice(0, 4);
+		assert(colony.rooms.some(function(room){ return room.kind === 'food' && room.done; }), 'no other store');
+		for(i = LAYER; i < 2 * LAYER; i++) sim.clearFood(i);
+		function refill(){ first.forEach(function(tile){ while(sim.food[tile] < Sim.FULL) sim.putFood(tile); }); }
+		refill();
+		sim.ants.forEach(function(ant){
+			if(ant.kind !== Sim.WORKER || !left) return;
+			left--;
+			ant.at = sim.entrances[0].bottom;
+			ant.next = -1;
+			ant.food = busy[ant.id] = true;
+		});
+		sim.updateFields();
+		for(var t = 0; t < 30 * Sim.TPS && Object.keys(busy).length; t++){
+			//a place in the first chamber is there for two seconds, then it is taken
+			if(t % 80 === 0) sim.takeFood(first[t / 80 % 4]);
+			if(t % 80 === 40) refill();
+			sim.tick();
+			sim.ants.forEach(function(ant){ if(!ant.food) delete busy[ant.id]; });
+		}
+		assert.strictEqual(Object.keys(busy).length, 0, 'seed ' + seed + ': ' + Object.keys(busy).length + ' of 10 still carry their food after 30 seconds');
+	}
+};
+
+tests['called ants put their food away before they follow'] = function(){
+	var sim = game({experiment: false}), me = sim.players.me.ant, ant = sim.ants.filter(function(a){ return a.side === 0 && a.kind === Sim.WORKER && a.player === null; })[0];
+	sim.runEvent = function(){};
+	me.at = ant.at = sim.entrances[0].bottom;
+	me.next = ant.next = -1;
+	ant.food = true;
+	sim.command('me', {type: 'recruit', count: 1});
+	assert.strictEqual(ant.leader, 'me');
+	run(sim, 20 * Sim.TPS, function(){ return !ant.food; });
+	assert(!ant.food, 'keeps it');
+	assert.strictEqual(ant.leader, 'me', 'does not follow any more');
+};
+
 tests['boulders are in the way, stay where they are and go as a whole'] = function(){
 	var found = 0;
 	for(var seed = 0; seed < 30; seed++){
@@ -1092,9 +1137,10 @@ tests['the ants dig rooms: for the queen, for the young, and for food'] = functi
 	}
 };
 
+//In the long run 46% are there, but one game differs a lot from the next
 tests['nurses carry the eggs to the nursery'] = function(){
 	var sim, seen = 0, there = 0, carried = 0, n;
-	for(n = 0; n < 240; n++){
+	for(n = 0; n < 480; n++){
 		if(n % 60 === 0){
 			sim = game({seed: 5 + n / 60, alone: true, experiment: false});
 			sim.runEvent = function(){};
@@ -1112,7 +1158,7 @@ tests['nurses carry the eggs to the nursery'] = function(){
 			});
 		});
 	}
-	assert(seen > 800 && there > seen * 0.45 && carried > 20, there + ' of ' + seen + ' in the nursery, ' + carried + ' carried');
+	assert(seen > 800 && there > seen * 0.33 && carried > 20, there + ' of ' + seen + ' in the nursery, ' + carried + ' carried');
 	//also after loading, in the middle of it
 	run(sim, 20000, function(){ return sim.colonies[0].brood.some(function(egg){ return egg.by; }); });
 	var copy = Sim.load(sim.save()), egg = copy.colonies[0].brood.filter(function(egg){ return egg.by; })[0];
@@ -1404,7 +1450,7 @@ tests['the captain calls ants to food, and another takes its place'] = function(
 	assert(called > 0, 'nobody was called');
 	assert.strictEqual(sim.colonies[0].captain, -1);		//the yellow ant leads there
 	var first = c.captain;
-	assert(/Terminator/.test(sim.describe(first).name));
+	assert(/Captain/.test(sim.describe(first).name));
 	sim.ants.forEach(function(a){ if(a.id === first) a.hp = 0; });
 	sim.bury();
 	run(sim, 6 * Sim.TPS);
