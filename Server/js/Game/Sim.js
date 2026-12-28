@@ -316,19 +316,22 @@ Sim.prototype.bare = function(i){
 //Makes sure that every open tile can be reached: a ring of rocks is a trap, and
 //food inside of one drives the ants around it mad.
 Sim.prototype.openPockets = function(from){
-	var reach = new Int16Array(CELLS), i, d, n;
-	for(;;){
+	var reach = new Int16Array(CELLS), i, d, n, opened;
+	do {
 		this.fill(reach, [from]);
-		for(i = 0; i < LAYER; i++)
-			if(reach[i] < 0 && this.passable(i)) break;
-		if(i === LAYER)
-			return;
-		for(d = 0; d < 4; d++){
-			n = (yOf(i) + DY[d]) * W + xOf(i) + DX[d];
-			if(inside(xOf(i) + DX[d], yOf(i) + DY[d]) && n < LAYER && !this.passable(n))
-				this.bare(n);
+		opened = false;
+		//the first tile of a pocket may have no rock next to it, in a corner of the map
+		for(i = 0; i < LAYER && !opened; i++){
+			if(reach[i] >= 0 || !this.passable(i)) continue;
+			for(d = 0; d < 4; d++){
+				n = (yOf(i) + DY[d]) * W + xOf(i) + DX[d];
+				if(inside(xOf(i) + DX[d], yOf(i) + DY[d]) && n < LAYER && !this.passable(n)){
+					this.bare(n);
+					opened = true;
+				}
+			}
 		}
-	}
+	} while(opened);
 };
 
 Sim.prototype.newColony = function(side){

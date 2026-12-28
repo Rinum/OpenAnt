@@ -1434,6 +1434,24 @@ tests['an ant can be asked what it does'] = function(){
 	assert.strictEqual(sim.snapshot('me').look, undefined);
 };
 
+tests['ground that rocks close in is opened, also in the corners of the map'] = function(){
+	[[0, 1, 64, 2, 65, 128], [63, 62, 127, 61, 126, 191], [31 * W, 31 * W + 1, 30 * W, 31 * W + 2, 30 * W + 1, 29 * W]].forEach(function(tiles){
+		var sim = new Sim({seed: 5}), fills = 0;
+		tiles.forEach(function(tile, i){ sim.terrain[tile] = i < 3 ? 0 : Sim.PEBBLE; });
+		sim.fill = function(){
+			assert(++fills < 100, 'it never ends');
+			return Sim.prototype.fill.apply(this, arguments);
+		};
+		sim.openPockets(14 * W + 12);
+		var reach = new Int16Array(W * Sim.H * 2);
+		sim.fill(reach, [14 * W + 12]);
+		for(var i = 0; i < LAYER; i++) assert(reach[i] >= 0 || !sim.passable(i), 'closed in at ' + i);
+	});
+	//two that never got ready
+	new Sim({seed: 1511125307, campaign: true, black: 19, red: 17});
+	new Sim({seed: 4165561068, campaign: true, black: 20, red: 0});
+};
+
 tests['a full game: landing, growing, flying, moving on'] = function(){
 	var yard = new Yard({seed: 3, level: 1}), sim = yard.sim, i;
 	sim.addPlayer('me', Sim.BLACK, 'You');
